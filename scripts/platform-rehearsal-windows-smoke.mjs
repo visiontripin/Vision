@@ -2,7 +2,7 @@
 // with a synthetic verified backup. It does not run Docker or use user data.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -29,7 +29,11 @@ try {
     objects: { directory: 'objects', count: 0, totalBytes: 0, files: [] },
   }));
   const node = path.join(release, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node');
-  const result = spawnSync(node, [path.join(root, 'scripts', 'platform-local-rehearsal.mjs'), backup, '--prepare-only'], {
+  const entry = path.join(root, 'scripts', 'platform-local-rehearsal.mjs');
+  console.log('Packaged scripts:', readdirSync(path.join(release, 'scripts')).join(', '));
+  console.log('Copied scripts:', readdirSync(path.join(root, 'scripts')).join(', '));
+  console.log('Entry exists:', existsSync(entry));
+  const result = spawnSync(node, [entry, backup, '--prepare-only'], {
     cwd: root, encoding: 'utf8', windowsHide: true,
   });
   if (result.stdout) process.stdout.write(result.stdout);
