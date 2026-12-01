@@ -547,6 +547,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     eq: BiquadFilterNode[];
     delay: DelayNode;
     delayGain: GainNode;
+    reverbGain: GainNode;
+    flangerGain: GainNode;
+    chorusGain: GainNode;
+    ll: GainNode;
+    lr: GainNode;
+    rl: GainNode;
+    rr: GainNode;
     panner: StereoPannerNode;
     preamp: GainNode;
   } | null>(null);
@@ -577,10 +584,67 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             return filter;
           });
 
+          // Эхо (Delay)
           const delay = ctx.createDelay(1.0);
           delay.delayTime.value = 0.24;
           const delayGain = ctx.createGain();
           delayGain.gain.value = 0;
+
+          // Реверберация (Convolver с синтезированным импульсом)
+          const convolver = ctx.createConvolver();
+          const irLen = Math.floor(ctx.sampleRate * 2.0);
+          const irBuf = ctx.createBuffer(2, irLen, ctx.sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const data = irBuf.getChannelData(ch);
+            for (let i = 0; i < irLen; i++) {
+              data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
+            }
+          }
+          convolver.buffer = irBuf;
+          const reverbGain = ctx.createGain();
+          reverbGain.gain.value = 0;
+
+          // Фланжер (короткая задержка + LFO)
+          const flangerDelay = ctx.createDelay(0.05);
+          flangerDelay.delayTime.value = 0.004;
+          const flangerLfo = ctx.createOscillator();
+          flangerLfo.frequency.value = 0.35;
+          const flangerDepth = ctx.createGain();
+          flangerDepth.gain.value = 0.0025;
+          flangerLfo.connect(flangerDepth);
+          flangerDepth.connect(flangerDelay.delayTime);
+          flangerLfo.start();
+          const flangerGain = ctx.createGain();
+          flangerGain.gain.value = 0;
+
+          // Хорус (средняя задержка + LFO)
+          const chorusDelay = ctx.createDelay(0.05);
+          chorusDelay.delayTime.value = 0.018;
+          const chorusLfo = ctx.createOscillator();
+          chorusLfo.frequency.value = 1.2;
+          const chorusDepth = ctx.createGain();
+          chorusDepth.gain.value = 0.004;
+          chorusLfo.connect(chorusDepth);
+          chorusDepth.connect(chorusDelay.delayTime);
+          chorusLfo.start();
+          const chorusGain = ctx.createGain();
+          chorusGain.gain.value = 0;
+
+          // Стереобаза и подавление голоса (Mid/Side матрица)
+          const splitter = ctx.createChannelSplitter(2);
+          const merger = ctx.createChannelMerger(2);
+          const ll = ctx.createGain();
+          const lr = ctx.createGain();
+          const rl = ctx.createGain();
+          const rr = ctx.createGain();
+          splitter.connect(ll, 0);
+          splitter.connect(lr, 1);
+          splitter.connect(rl, 0);
+          splitter.connect(rr, 1);
+          ll.connect(merger, 0, 0);
+          lr.connect(merger, 0, 0);
+          rl.connect(merger, 0, 1);
+          rr.connect(merger, 0, 1);
 
           const panner = ctx.createStereoPanner();
           const preamp = ctx.createGain();
@@ -592,14 +656,34 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             head.connect(band);
             head = band;
           }
-          head.connect(panner);
+
+          // Сухой сигнал -> стереоматрица
+          head.connect(splitter);
+          // Параллельные посылы эффектов -> стереоматрица
           head.connect(delay);
           delay.connect(delayGain);
-          delayGain.connect(panner);
+          delayGain.connect(splitter);
+
+          head.connect(convolver);
+          convolver.connect(reverbGain);
+          reverbGain.connect(splitter);
+
+          head.connect(flangerDelay);
+          flangerDelay.connect(flangerGain);
+          flangerGain.connect(splitter);
+
+          head.connect(chorusDelay);
+          chorusDelay.connect(chorusGain);
+          chorusGain.connect(splitter);
+
+          merger.connect(panner);
           panner.connect(preamp);
           preamp.connect(ctx.destination);
 
-          dspRef.current = { ctx, bass, eq, delay, delayGain, panner, preamp };
+          dspRef.current = {
+            ctx, bass, eq, delay, delayGain, reverbGain, flangerGain, chorusGain,
+            ll, lr, rl, rr, panner, preamp,
+          };
         }
       } catch {
         /* CORS или отсутствие Web Audio API — работаем через стандартный <audio> */
@@ -616,6 +700,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         band.gain.value = effects.eqEnabled ? effects.eqBands[i] ?? 0 : 0;
       });
       dsp.delayGain.gain.value = (effects.echo / 100) * 0.45;
+      dsp.reverbGain.gain.value = (effects.reverb / 100) * 0.65;
+      dsp.flangerGain.gain.value = (effects.flanger / 100) * 0.6;
+      dsp.chorusGain.gain.value = (effects.chorus / 100) * 0.6;
+
+      if (effects.vocalSuppress) {
+        dsp.ll.gain.value = 0.7;
+        dsp.lr.gain.value = -0.7;
+        dsp.rl.gain.value = -0.7;
+        dsp.rr.gain.value = 0.7;
+      } else {
+        const w = effects.stereoWidth / 100;
+        dsp.ll.gain.value = (1 + w) / 2;
+        dsp.lr.gain.value = (1 - w) / 2;
+        dsp.rl.gain.value = (1 - w) / 2;
+        dsp.rr.gain.value = (1 + w) / 2;
+      }
+
       dsp.panner.pan.value = Math.max(-1, Math.min(1, effects.balance / 100));
       dsp.preamp.gain.value = Math.pow(10, effects.preamp / 20);
     }
