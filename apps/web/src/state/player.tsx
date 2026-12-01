@@ -561,8 +561,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const rate = Math.max(0.5, Math.min(2, (effects.speed / 100) * (effects.tempo / 100)));
-    audio.playbackRate = rate;
+    const baseRate = Math.max(0.5, Math.min(2, (effects.speed / 100) * (effects.tempo / 100)));
+    const pitchFactor = Math.pow(2, effects.pitch / 12);
+    if ('preservesPitch' in audio) {
+      audio.preservesPitch = effects.pitch === 0;
+    }
+    audio.playbackRate = Math.max(0.25, Math.min(4, baseRate * (effects.pitch === 0 ? 1 : pitchFactor)));
 
     if (!dspRef.current && playing) {
       try {
@@ -584,46 +588,54 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             return filter;
           });
 
-          // Эхо (Delay)
+          // Эхо (Delay с обратной связью, как в AIMP/Image-Line)
           const delay = ctx.createDelay(1.0);
-          delay.delayTime.value = 0.24;
+          delay.delayTime.value = 0.28;
+          const delayFeedback = ctx.createGain();
+          delayFeedback.gain.value = 0.42;
+          delay.connect(delayFeedback);
+          delayFeedback.connect(delay);
           const delayGain = ctx.createGain();
           delayGain.gain.value = 0;
 
           // Реверберация (Convolver с синтезированным импульсом)
           const convolver = ctx.createConvolver();
-          const irLen = Math.floor(ctx.sampleRate * 2.0);
+          const irLen = Math.floor(ctx.sampleRate * 2.2);
           const irBuf = ctx.createBuffer(2, irLen, ctx.sampleRate);
           for (let ch = 0; ch < 2; ch++) {
             const data = irBuf.getChannelData(ch);
             for (let i = 0; i < irLen; i++) {
-              data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
+              data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.2);
             }
           }
           convolver.buffer = irBuf;
           const reverbGain = ctx.createGain();
           reverbGain.gain.value = 0;
 
-          // Фланжер (короткая задержка + LFO)
+          // Фланжер (короткая задержка + LFO + обратная связь для гребенчатого фильтра)
           const flangerDelay = ctx.createDelay(0.05);
           flangerDelay.delayTime.value = 0.004;
+          const flangerFeedback = ctx.createGain();
+          flangerFeedback.gain.value = 0.65;
+          flangerDelay.connect(flangerFeedback);
+          flangerFeedback.connect(flangerDelay);
           const flangerLfo = ctx.createOscillator();
           flangerLfo.frequency.value = 0.35;
           const flangerDepth = ctx.createGain();
-          flangerDepth.gain.value = 0.0025;
+          flangerDepth.gain.value = 0.0028;
           flangerLfo.connect(flangerDepth);
           flangerDepth.connect(flangerDelay.delayTime);
           flangerLfo.start();
           const flangerGain = ctx.createGain();
           flangerGain.gain.value = 0;
 
-          // Хорус (средняя задержка + LFO)
+          // Хорус (задержка ~20мс + LFO с глубиной 6мс)
           const chorusDelay = ctx.createDelay(0.05);
-          chorusDelay.delayTime.value = 0.018;
+          chorusDelay.delayTime.value = 0.02;
           const chorusLfo = ctx.createOscillator();
-          chorusLfo.frequency.value = 1.2;
+          chorusLfo.frequency.value = 0.85;
           const chorusDepth = ctx.createGain();
-          chorusDepth.gain.value = 0.004;
+          chorusDepth.gain.value = 0.006;
           chorusLfo.connect(chorusDepth);
           chorusDepth.connect(chorusDelay.delayTime);
           chorusLfo.start();
