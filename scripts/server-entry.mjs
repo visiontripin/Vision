@@ -21,7 +21,7 @@ function writeLog(level, msg) {
 
 writeLog('INFO', `Vision Audio Server starting...`);
 writeLog('INFO', `Base directory: ${baseDir}`);
-writeLog('INFO', `Host: ${process.env.HOST || '0.0.0.0'}, Port: ${process.env.PORT || '3000'}`);
+writeLog('INFO', `Requested host: ${process.env.HOST || '0.0.0.0'}, port: ${process.env.PORT || '4000'} (settings file may override port)`);
 
 if (!process.env.HOST) process.env.HOST = '0.0.0.0';
 if (isPkg && !process.env.VISION_MIGRATIONS_DIR) {
@@ -40,7 +40,7 @@ process.on('unhandledRejection', (err) => {
 
 try {
   await import('../services/api/src/start.js');
-  writeLog('INFO', `Server initialized. Open http://localhost:${process.env.PORT || '3000'} in your browser.`);
+  writeLog('INFO', 'Server module loaded; wait for the server started message to confirm the listening address.');
 } catch (err) {
   writeLog('ERROR', `Failed to start server: ${err?.stack || err}`);
   console.log('\nЗакроется через 15 секунд... (подробности в vision-server.log)');

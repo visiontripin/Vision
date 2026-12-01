@@ -8,4 +8,4 @@ execSync(
   { stdio: 'inherit' }
 );
 
-console.log('Server bundle created: dist-server/vision-server.cjs');
+console.log('Server bundle created: dist-server/vision-server.mjs');

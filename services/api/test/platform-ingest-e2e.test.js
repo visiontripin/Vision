@@ -88,7 +88,7 @@ async function apiRequest(base, pathname, { method = 'GET', body, token, headers
   return { response, body: text ? JSON.parse(text) : null };
 }
 
-test('HTTP upload completes the private pipeline through explicit moderation to publication', async () => {
+test('a listener becomes an artist and uploads through the private pipeline to moderation and publication', async () => {
   const database = new PGlite({ extensions: { vector } });
   await database.waitReady;
   const query = async (sql, values) => {
@@ -103,7 +103,7 @@ test('HTTP upload completes the private pipeline through explicit moderation to 
 
   const artistRow = await pool.query(`
     INSERT INTO users (email, display_name, primary_role)
-    VALUES ('pipeline-artist@example.test', 'Pipeline artist', 'artist') RETURNING id
+    VALUES ('pipeline-artist@example.test', 'Pipeline artist', 'listener') RETURNING id
   `);
   const moderatorRow = await pool.query(`
     INSERT INTO users (email, display_name, primary_role)
@@ -139,6 +139,19 @@ test('HTTP upload completes the private pipeline through explicit moderation to 
 
   try {
     const audioBytes = Buffer.from('ID3 synthetic audio fixture for the isolated pipeline');
+    const profileWithoutRights = await apiRequest(base, '/api/v2/me/artist', {
+      method: 'POST', token: artistToken,
+      body: { stageName: 'Synthetic artist', offerVersion: 'synthetic-owner-offer-v1', rightsConfirmed: false },
+    });
+    assert.equal(profileWithoutRights.response.status, 400);
+    const profile = await apiRequest(base, '/api/v2/me/artist', {
+      method: 'POST', token: artistToken,
+      body: { stageName: 'Synthetic artist', offerVersion: 'synthetic-owner-offer-v1', rightsConfirmed: true },
+    });
+    assert.equal(profile.response.status, 201);
+    const role = await pool.query('SELECT primary_role FROM users WHERE id = $1', [artistId]);
+    assert.equal(role.rows[0].primary_role, 'artist');
+
     const intent = await apiRequest(base, '/api/v2/uploads', {
       method: 'POST',
       token: artistToken,
