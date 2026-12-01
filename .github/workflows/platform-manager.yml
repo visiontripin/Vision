@@ -31,7 +31,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force release/runtime, release/scripts, release/services/api/src | Out-Null
           Copy-Item (Get-Command node).Source release/runtime/node.exe
-          Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs release/scripts/
+          Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs, scripts/platform-local-rehearsal.mjs release/scripts/
           Copy-Item -Recurse services/api/src/* release/services/api/src/
           Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml, .dockerignore release/
           Copy-Item tools/platform-manager/README.txt release/README.txt
@@ -45,3 +45,30 @@ jobs:
           name: vision-v2-local-windows-test
           path: release/
           if-no-files-found: error
+  rehearsal-integration:
+    name: Isolated restore rehearsal (Linux Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+      - name: Test isolation guards
+        run: node --test scripts/platform-local-rehearsal.test.mjs scripts/platform-local-data.test.mjs
+      - name: Restore in an isolated project without disturbing the original
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/platform-local.mjs init
+          node scripts/platform-local.mjs up
+          node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
+          node scripts/platform-local-rehearsal.mjs "$RUNNER_TEMP/source-backup"
+          curl --fail http://127.0.0.1:4400/api/v2/health
+      - name: Clean up CI original project
+        if: always()
+        shell: bash
+        run: |
+          if [ -f .env.platform.local ]; then
+            docker compose --env-file .env.platform.local -f compose.platform.local.yml down --volumes --remove-orphans
+          fi

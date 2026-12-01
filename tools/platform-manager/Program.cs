@@ -14,6 +14,7 @@ internal static class Program
         {
             if (!File.Exists(Path.Combine(root, "runtime", "node.exe")) ||
                 !File.Exists(Path.Combine(root, "scripts", "platform-local.mjs")) ||
+                !File.Exists(Path.Combine(root, "scripts", "platform-local-rehearsal.mjs")) ||
                 !File.Exists(Path.Combine(root, "compose.platform.local.yml")) ||
                 !File.Exists(Path.Combine(root, "services", "api", "src", "platform", "start.js"))) return 1;
             try
@@ -47,6 +48,7 @@ internal sealed class ManagerForm : Form
         AddButton("Статус", async () => await RunCommand("status"));
         AddButton("Проверить API", async () => await CheckHealth());
         AddButton("Резервная копия", async () => await Backup());
+        AddButton("Проверить восстановление", async () => await RehearseRestore());
         AddButton("Остановить", async () => await RunCommand("down"));
         AddButton("Очистить экран", () => { output.Clear(); return Task.CompletedTask; });
         Controls.Add(output); Controls.Add(buttons); Controls.Add(note);
@@ -95,6 +97,26 @@ internal sealed class ManagerForm : Form
         }
         else Write("Копия не подтверждена. Проверьте журнал и состояние сервисов.");
     }
+    private async Task RehearseRestore()
+    {
+        using var picker = new FolderBrowserDialog { Description = "Выберите папку резервной копии, содержащую manifest.json", UseDescriptionForTitle = true };
+        string backups = Path.Combine(root, "backups", "platform-v2");
+        if (Directory.Exists(backups)) picker.InitialDirectory = backups;
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (!File.Exists(Path.Combine(picker.SelectedPath, "manifest.json")))
+        {
+            Write("Выберите конкретную папку копии с файлом manifest.json.");
+            return;
+        }
+        var confirm = MessageBox.Show(this,
+            "Проверка создаст отдельные временные контейнеры и данные Docker, восстановит туда выбранную копию, а затем удалит временный контур. " +
+            "Текущий сервер и его данные не должны измениться. Потребуется свободное место и несколько минут. Продолжить?",
+            "Изолированная проверка восстановления", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm != DialogResult.Yes) return;
+        Write("Проверка восстановления в изолированном контуре. Не закрывайте программу и Docker Desktop...");
+        bool ok = await RunCommand("rehearsal", "platform-local-rehearsal.mjs", picker.SelectedPath);
+        Write(ok ? "Изолированная проверка завершена. Это не проверка публичного сервиса." : "Проверка не завершена. Проверьте журнал; исходную копию не удаляйте.");
+    }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (busy && e.CloseReason == CloseReason.UserClosing)
@@ -104,13 +126,15 @@ internal sealed class ManagerForm : Form
         }
         base.OnFormClosing(e);
     }
-    private async Task<bool> RunCommand(string command)
+    private async Task<bool> RunCommand(string command, string scriptName = "platform-local.mjs", string? argument = null)
     {
         string node = Path.Combine(root, "runtime", "node.exe");
-        string script = Path.Combine(root, "scripts", "platform-local.mjs");
+        string script = Path.Combine(root, "scripts", scriptName);
         if (!File.Exists(node) || !File.Exists(script)) throw new FileNotFoundException("Архив распакован не полностью: отсутствует Node или скрипт. Распакуйте архив целиком.");
         var info = new ProcessStartInfo(node) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
-        info.ArgumentList.Add(script); info.ArgumentList.Add(command);
+        info.ArgumentList.Add(script);
+        if (argument is null) info.ArgumentList.Add(command);
+        else info.ArgumentList.Add(argument);
         using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };

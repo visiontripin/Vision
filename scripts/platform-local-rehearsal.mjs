@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// Isolated, local-only restore rehearsal. Never run docker compose against the
+// operator's project: all mutating calls use a fresh, explicit project name.
+import { randomBytes } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { verifyPlatformBackup } from './platform-local-data.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export function isolatedCompose(text, image) {
+  if (!/^vision-rehearsal-[a-f0-9]{24}:test$/.test(image)) throw new Error('Invalid rehearsal image name.');
+  let result = text;
+  for (const port of ['9001:9000', '4400:4400']) {
+    const block = `    ports:\n      - "127.0.0.1:${port}"\n`;
+    if (result.split(block).length !== 2) throw new Error(`Expected exactly one known ${port} mapping; refusing rehearsal.`);
+    result = result.replace(block, '');
+  }
+  // Fail closed if new host port mappings are added to the baseline compose file.
+  if (/^\s*ports\s*:/m.test(result)) throw new Error('Unexpected port mapping in Compose; refusing rehearsal.');
+  if ((result.match(/vision-platform-local:dev/g) || []).length !== 2) throw new Error('Unexpected platform image configuration.');
+  return result.replaceAll('vision-platform-local:dev', image);
+}
+
+function run(program, args, cwd, env) {
+  const result = spawnSync(program, args, { cwd, env, stdio: 'inherit', windowsHide: true });
+  if (result.error) throw new Error(`Cannot start ${program}: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`${program} exited with status ${result.status ?? 'unknown'}`);
+}
+
+export async function rehearsal(backupPath) {
+  const sourceEnv = path.join(ROOT, '.env.platform.local');
+  if (!existsSync(sourceEnv)) throw new Error('Local settings are missing. Run the local stack first.');
+  if (!backupPath || !path.isAbsolute(backupPath)) throw new Error('Select an absolute backup folder path.');
+  const envText = readFileSync(sourceEnv, 'utf8');
+  const readSetting = (name, fallback) => envText.match(new RegExp(`^${name}=([^\\r\\n]+)$`, 'm'))?.[1] || fallback;
+  const bucket = readSetting('PLATFORM_S3_BUCKET', 'vision-media');
+  const databaseName = readSetting('PLATFORM_DB_NAME', 'vision_platform');
+  const manifest = await verifyPlatformBackup(backupPath, bucket, databaseName);
+  console.log(`Backup hashes verified; ${manifest.objects.count} object(s). Preparing isolated rehearsal.`);
+
+  const id = randomBytes(12).toString('hex');
+  const project = `visionrehearsal${id}`;
+  const image = `vision-rehearsal-${id}:test`;
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'vision-v2-rehearsal-'));
+  const env = { ...process.env, COMPOSE_PROJECT_NAME: project };
+  const composeArgs = ['compose', '--project-name', project, '--env-file', path.join(temp, '.env.platform.local'), '-f', path.join(temp, 'compose.platform.local.yml')];
+  let prepared = false;
+  let cleanupOk = false;
+  try {
+    for (const name of ['package.json', 'package-lock.json', 'Dockerfile.platform', '.dockerignore', '.env.platform.local']) {
+      cpSync(path.join(ROOT, name), path.join(temp, name));
+    }
+    cpSync(path.join(ROOT, 'scripts'), path.join(temp, 'scripts'), { recursive: true });
+    cpSync(path.join(ROOT, 'services', 'api', 'src'), path.join(temp, 'services', 'api', 'src'), { recursive: true });
+    writeFileSync(path.join(temp, 'compose.platform.local.yml'), isolatedCompose(readFileSync(path.join(ROOT, 'compose.platform.local.yml'), 'utf8'), image));
+    prepared = true;
+    const script = path.join(temp, 'scripts', 'platform-local.mjs');
+    console.log(`Isolated Docker project: ${project}. No host ports will be published.`);
+    run(process.execPath, [script, 'up'], temp, env);
+    run(process.execPath, [script, 'restore', backupPath, '--confirm'], temp, env);
+    run(process.execPath, [script, 'up'], temp, env);
+    const health = "fetch('http://127.0.0.1:4400/api/v2/health').then(async r=>{let j=await r.json();console.log('Restored isolated API health:',JSON.stringify(j));if(!r.ok||!j.ok||!j.schemaReady||!j.rateLimitReady)process.exitCode=1}).catch(e=>{console.error(e.message);process.exitCode=1})";
+    run('docker', [...composeArgs, 'exec', '-T', 'api', 'node', '-e', health], temp, env);
+    const counts = 'SELECT (SELECT count(*) FROM tracks) AS tracks, (SELECT count(*) FROM media_objects) AS media_objects, (SELECT count(*) FROM upload_intents) AS upload_intents;';
+    run('docker', [...composeArgs, 'exec', '-T', 'database', 'sh', '-ec', 'psql --no-password --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" -c "$1"', 'sh', counts], temp, env);
+    console.log('Isolated restore and health check completed. Review the counts above; this does not prove playback or public readiness.');
+  } finally {
+    if (prepared) {
+      try {
+        console.log(`Removing only isolated project ${project} and its temporary volumes...`);
+        run('docker', [...composeArgs, 'down', '--volumes', '--remove-orphans'], temp, env);
+        cleanupOk = true;
+      } catch (error) {
+        console.error(`Isolated cleanup failed: ${error.message}. Keep the temporary folder for cleanup: ${temp}.`);
+      }
+    } else cleanupOk = true;
+    if (cleanupOk) rmSync(temp, { recursive: true, force: true });
+  }
+  if (!cleanupOk) throw new Error('Rehearsal finished but temporary Docker resources could not be removed.');
+  console.log('Isolated resources removed. Original project and backup were not restored or deleted.');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  rehearsal(process.argv[2]).catch(error => { console.error(`Rehearsal failed: ${error.message}`); process.exitCode = 1; });
+}
