@@ -42,6 +42,13 @@ jobs:
         run: |
           $p = Start-Process -FilePath (Resolve-Path release/Vision-Platform-Local.exe) -ArgumentList '--self-test' -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Packaged executable self-test failed: $($p.ExitCode)" }
+      - name: Windows packaged rehearsal preparation with Unicode paths
+        shell: pwsh
+        run: |
+          $lines = & node scripts/platform-rehearsal-windows-smoke.mjs release 2>&1
+          $code = $LASTEXITCODE
+          $lines | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) { throw "Windows rehearsal preparation failed ($code): $($lines -join ' ')" }
       - uses: actions/upload-artifact@v4
         with:
           name: vision-v2-local-windows-test

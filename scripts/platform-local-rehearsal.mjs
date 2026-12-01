@@ -31,7 +31,7 @@ function run(program, args, cwd, env) {
   if (result.status !== 0) throw new Error(`${program} exited with status ${result.status ?? 'unknown'}`);
 }
 
-export async function rehearsal(backupPath) {
+export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
   const sourceEnv = path.join(ROOT, '.env.platform.local');
   if (!existsSync(sourceEnv)) throw new Error('Local settings are missing. Run the local stack first.');
   if (!backupPath || !path.isAbsolute(backupPath)) throw new Error('Select an absolute backup folder path.');
@@ -42,16 +42,19 @@ export async function rehearsal(backupPath) {
   const manifest = await verifyPlatformBackup(backupPath, bucket, databaseName);
   console.log(`Backup hashes verified; ${manifest.objects.count} object(s). Preparing isolated rehearsal.`);
 
+  console.log('Preparation: creating an isolated temporary workspace.');
   const id = randomBytes(12).toString('hex');
   const project = `visionrehearsal${id}`;
   const image = `vision-rehearsal-${id}:test`;
   const temp = mkdtempSync(path.join(os.tmpdir(), 'vision-v2-rehearsal-'));
   const env = { ...process.env, COMPOSE_PROJECT_NAME: project };
   const composeArgs = ['compose', '--project-name', project, '--env-file', path.join(temp, '.env.platform.local'), '-f', path.join(temp, 'compose.platform.local.yml')];
-  let prepared = false;
+  let dockerAttempted = false;
   let cleanupOk = false;
   try {
+    console.log('Preparation: copying configuration files.');
     for (const name of ['package.json', 'package-lock.json', 'Dockerfile.platform', '.env.platform.local']) {
+      console.log(`Preparation: copying ${name}.`);
       cpSync(path.join(ROOT, name), path.join(temp, name));
     }
     // GitHub artifact archives omit dotfiles; packaged builds provide this
@@ -59,13 +62,21 @@ export async function rehearsal(backupPath) {
     const ignoreTemplate = path.join(ROOT, 'dockerignore.template');
     const ignoreFile = existsSync(ignoreTemplate) ? ignoreTemplate : path.join(ROOT, '.dockerignore');
     if (!existsSync(ignoreFile)) throw new Error('Docker ignore template is missing; extract the entire package.');
+    console.log('Preparation: copying Docker ignore template.');
     cpSync(ignoreFile, path.join(temp, '.dockerignore'));
+    console.log('Preparation: copying scripts.');
     cpSync(path.join(ROOT, 'scripts'), path.join(temp, 'scripts'), { recursive: true });
+    console.log('Preparation: copying API source.');
     cpSync(path.join(ROOT, 'services', 'api', 'src'), path.join(temp, 'services', 'api', 'src'), { recursive: true });
+    console.log('Preparation: validating isolated Compose configuration.');
     writeFileSync(path.join(temp, 'compose.platform.local.yml'), isolatedCompose(readFileSync(path.join(ROOT, 'compose.platform.local.yml'), 'utf8'), image));
-    prepared = true;
+    if (prepareOnly) {
+      console.log('Preparation-only test succeeded; no Docker commands were executed.');
+      return;
+    }
     const script = path.join(temp, 'scripts', 'platform-local.mjs');
     console.log(`Isolated Docker project: ${project}. No host ports will be published.`);
+    dockerAttempted = true;
     run(process.execPath, [script, 'up'], temp, env);
     run(process.execPath, [script, 'restore', backupPath, '--confirm'], temp, env);
     run(process.execPath, [script, 'up'], temp, env);
@@ -75,7 +86,7 @@ export async function rehearsal(backupPath) {
     run('docker', [...composeArgs, 'exec', '-T', 'database', 'sh', '-ec', 'psql --no-password --username="$POSTGRES_USER" --dbname="$POSTGRES_DB" -c "$1"', 'sh', counts], temp, env);
     console.log('Isolated restore and health check completed. Review the counts above; this does not prove playback or public readiness.');
   } finally {
-    if (prepared) {
+    if (dockerAttempted) {
       try {
         console.log(`Removing only isolated project ${project} and its temporary volumes...`);
         run('docker', [...composeArgs, 'down', '--volumes', '--remove-orphans'], temp, env);
@@ -96,5 +107,11 @@ export async function rehearsal(backupPath) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  rehearsal(process.argv[2]).catch(error => { console.error(`Rehearsal failed: ${error.message}`); process.exitCode = 1; });
+  const args = process.argv.slice(2);
+  if (args.length < 1 || args.length > 2 || (args[1] && args[1] !== '--prepare-only')) {
+    console.error('Usage: platform-local-rehearsal.mjs <backup-directory> [--prepare-only]');
+    process.exitCode = 2;
+  } else {
+    rehearsal(args[0], { prepareOnly: args[1] === '--prepare-only' }).catch(error => { console.error(`Rehearsal failed: ${error.message}`); process.exitCode = 1; });
+  }
 }
