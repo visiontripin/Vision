@@ -37,11 +37,14 @@ export function UploadModal({
   const [items, setItems] = useState<Item[]>([]);
   const [genre, setGenre] = useState('');
   const [album, setAlbum] = useState('');
+  const [coverFile, setCoverFile] = useState<File | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [unpacking, setUnpacking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const coverRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
 
   useEffect(() => {
@@ -49,6 +52,9 @@ export function UploadModal({
       setItems([]);
       setGenre('');
       setAlbum('');
+      setCoverFile(null);
+      if (coverPreview) URL.revokeObjectURL(coverPreview);
+      setCoverPreview(null);
       setBusy(false);
       setUnpacking(false);
     }
@@ -163,7 +169,8 @@ export function UploadModal({
             duration: item.duration,
             peaks: item.peaks ?? undefined,
             filename: item.file.name,
-          },
+            coverBlob: coverFile,
+          } as Parameters<typeof api.uploadTrack>[1],
           (percent) => patchItem(item.key, { progress: percent })
         );
         patchItem(item.key, { status: 'done', progress: 100 });
@@ -356,6 +363,58 @@ export function UploadModal({
             <span>Альбом для всех</span>
             <input value={album} onChange={(event) => setAlbum(event.target.value)} placeholder="необязательно" />
           </label>
+        </div>
+
+        <div className="upload-cover" style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10 }}>
+          <input
+            ref={coverRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              if (coverPreview) URL.revokeObjectURL(coverPreview);
+              setCoverFile(file);
+              setCoverPreview(file ? URL.createObjectURL(file) : null);
+              event.target.value = '';
+            }}
+          />
+          {coverPreview ? (
+            <img
+              src={coverPreview}
+              alt="Предпросмотр обложки"
+              style={{ width: 48, height: 48, borderRadius: 8, objectFit: 'cover' }}
+            />
+          ) : null}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                disabled={busy}
+                onClick={() => coverRef.current?.click()}
+              >
+                {coverFile ? 'Заменить обложку' : 'Выбрать обложку'}
+              </button>
+              {coverFile && (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    if (coverPreview) URL.revokeObjectURL(coverPreview);
+                    setCoverFile(null);
+                    setCoverPreview(null);
+                  }}
+                >
+                  Убрать
+                </button>
+              )}
+            </div>
+            <span style={{ fontSize: '0.78rem', color: 'var(--muted, #9aa3b2)' }}>
+              Подсказка: выберите обложку (JPG, PNG, WebP) — она отобразится в плеере и на весь экран при воспроизведении.
+            </span>
+          </div>
         </div>
 
         <footer className="modal__foot">

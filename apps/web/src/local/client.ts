@@ -79,6 +79,7 @@ export class LocalClient {
   private db!: IDBDatabase;
   private blobs = new Map<string, Blob>();
   private urls = new Map<string, string>();
+  private coverUrls = new Map<string, string>();
   private trackStore: StoredTrack[] = [];
   private playlistStore: StoredPlaylist[] = [];
 
@@ -129,6 +130,10 @@ export class LocalClient {
       if (!this.blobs.has(track.id)) {
         this.blobs.set(track.id, track.blob);
         this.urls.set(track.id, URL.createObjectURL(track.blob));
+        const withCover = track as StoredTrack & { coverBlob?: Blob | null };
+        if (withCover.coverBlob) {
+          this.coverUrls.set(track.id, URL.createObjectURL(withCover.coverBlob));
+        }
       }
     }
   }
@@ -244,8 +249,8 @@ export class LocalClient {
     return this.urls.get(id) ?? '';
   }
 
-  coverUrl(_id: string) {
-    return '';
+  coverUrl(id: string) {
+    return this.coverUrls.get(id) ?? '';
   }
 
   /** Локальный режим: URL-объекты живут столько же, сколько вкладка. */
@@ -254,7 +259,13 @@ export class LocalClient {
     const items: MediaMap['items'] = {};
     for (const id of ids) {
       const url = this.urls.get(id);
-      if (url) items[id] = { stream: url, cover: null, expiresAt: new Date(Date.now() + 86400000).toISOString() };
+      if (url) {
+        items[id] = {
+          stream: url,
+          cover: this.coverUrls.get(id) ?? null,
+          expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        };
+      }
     }
     return { ttlMs: 86400000, items };
   }
@@ -367,13 +378,14 @@ export class LocalClient {
     /* noop */
   }
 
-  async uploadTrack(blob: Blob, meta: UploadMeta, onProgress?: (percent: number) => void) {
+  async uploadTrack(blob: Blob, meta: UploadMeta & { coverBlob?: Blob | null }, onProgress?: (percent: number) => void) {
     await this.init();
 
     const id = newId();
     const peaks = Array.isArray(meta.peaks) ? meta.peaks.map((value) => Math.max(0, Math.min(1, Number(value) || 0))) : null;
+    const coverBlob = meta.coverBlob ?? null;
 
-    const track: StoredTrack = {
+    const track: StoredTrack & { coverBlob?: Blob | null } = {
       id,
       title: meta.title?.trim() || meta.filename?.replace(/\.[a-z0-9]+$/i, '') || 'Без названия',
       artist: meta.artist?.trim() || 'Unknown',
@@ -384,7 +396,8 @@ export class LocalClient {
       size: blob.size,
       duration: Number(meta.duration) || 0,
       peaks,
-      cover: false,
+      cover: Boolean(coverBlob),
+      coverBlob,
       plays: 0,
       liked: false,
       createdAt: new Date().toISOString(),
@@ -398,6 +411,9 @@ export class LocalClient {
     this.trackStore = [...this.trackStore, track];
     this.blobs.set(id, blob);
     this.urls.set(id, URL.createObjectURL(blob));
+    if (coverBlob) {
+      this.coverUrls.set(id, URL.createObjectURL(coverBlob));
+    }
 
     return cloneTrack(track);
   }
