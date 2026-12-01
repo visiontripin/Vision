@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { db } from '../connection.js';
 
 /**
@@ -8,7 +9,7 @@ import { db } from '../connection.js';
  * Требование: `up()` идемпотентен (IF NOT EXISTS / проверки PRAGMA) — так проще
  * обновлять уже работающие инсталляции и отлаживать.
  */
-const MIGRATIONS_DIR = path.dirname(new URL(import.meta.url).pathname);
+const MIGRATIONS_DIR = process.env.VISION_MIGRATIONS_DIR || path.dirname(fileURLToPath(import.meta.url));
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS schema_version (

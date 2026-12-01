@@ -27,8 +27,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release/apps/web/dist | Out-Null
+          New-Item -ItemType Directory -Force -Path release/migrations | Out-Null
           Copy-Item dist-server/vision-server.exe release/vision-server.exe
           Copy-Item -Recurse -Force apps/web/dist/* release/apps/web/dist/
+          Copy-Item -Recurse -Force services/api/src/migrations/* release/migrations/
           @"
           @echo off
           title Vision Audio Server
