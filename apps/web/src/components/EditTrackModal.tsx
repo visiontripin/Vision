@@ -65,7 +65,7 @@ export function EditTrackModal({
       } as Parameters<typeof api.updateTrack>[1]);
 
       if (coverFile !== undefined) {
-        invalidateMedia([track.id]);
+        invalidateMedia(track.id);
       }
       patchTrack(track.id, updated);
       replaceTrack(updated);

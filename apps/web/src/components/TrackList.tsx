@@ -484,8 +484,8 @@ function TrackRow({
               type="button"
               className="menu__item"
               onClick={() => {
-                setEditTrack(menuTrack);
-                setMenu(null);
+                setEditTrack(track);
+                setMenuOpen(false);
               }}
             >
               <Icon name="sliders" size={16} />
