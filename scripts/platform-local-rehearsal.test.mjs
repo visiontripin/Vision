@@ -16,6 +16,12 @@ test('rehearsal removes host ports and uses a unique image without changing the 
   assert.match(result, /PLATFORM_UPLOADS_ENABLED: "0"/);
 });
 
+test('build context excludes local secrets and backup bundles', () => {
+  const ignore = readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8');
+  assert.match(ignore, /^\.env\.platform\.local$/m);
+  assert.match(ignore, /^backups\/?$/m);
+});
+
 test('rehearsal refuses altered mappings, new ports and invalid image names', () => {
   assert.throws(() => isolatedCompose(original.replace('127.0.0.1:4400:4400', '0.0.0.0:4400:4400'), image));
   assert.throws(() => isolatedCompose(original + '\n    ports:\n      - "1234:1234"\n', image));

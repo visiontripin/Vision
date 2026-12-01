@@ -15,6 +15,7 @@ internal static class Program
             if (!File.Exists(Path.Combine(root, "runtime", "node.exe")) ||
                 !File.Exists(Path.Combine(root, "scripts", "platform-local.mjs")) ||
                 !File.Exists(Path.Combine(root, "scripts", "platform-local-rehearsal.mjs")) ||
+                !File.Exists(Path.Combine(root, "dockerignore.template")) ||
                 !File.Exists(Path.Combine(root, "compose.platform.local.yml")) ||
                 !File.Exists(Path.Combine(root, "services", "api", "src", "platform", "start.js"))) return 1;
             try
@@ -74,6 +75,14 @@ internal sealed class ManagerForm : Form
     }
     private async Task StartStack()
     {
+        string ignoreFile = Path.Combine(root, ".dockerignore");
+        string ignoreTemplate = Path.Combine(root, "dockerignore.template");
+        if (!File.Exists(ignoreFile))
+        {
+            if (!File.Exists(ignoreTemplate)) throw new FileNotFoundException("Не найден dockerignore.template. Распакуйте архив полностью.");
+            File.Copy(ignoreTemplate, ignoreFile, overwrite: false);
+            Write("Создан .dockerignore для защиты локальных данных при сборке Docker.");
+        }
         if (!File.Exists(Path.Combine(root, ".env.platform.local")))
         {
             Write("Создание локальных секретов...");

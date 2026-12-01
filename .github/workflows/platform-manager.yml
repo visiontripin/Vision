@@ -34,7 +34,8 @@ jobs:
           Copy-Item (Get-Command node).Source release/runtime/node.exe
           Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs, scripts/platform-local-rehearsal.mjs release/scripts/
           Copy-Item -Recurse services/api/src/* release/services/api/src/
-          Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml, .dockerignore release/
+          Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml release/
+          Copy-Item .dockerignore release/dockerignore.template
           Copy-Item tools/platform-manager/README.txt release/README.txt
       - name: Smoke test packaged Windows executable
         shell: pwsh
@@ -66,7 +67,14 @@ jobs:
             node scripts/platform-local.mjs init
             node scripts/platform-local.mjs up
             node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
-            node scripts/platform-local-rehearsal.mjs "$RUNNER_TEMP/source-backup"
+            package="$RUNNER_TEMP/extracted-vision"
+            mkdir -p "$package/scripts" "$package/services/api"
+            cp package.json package-lock.json Dockerfile.platform compose.platform.local.yml .env.platform.local "$package/"
+            cp .dockerignore "$package/dockerignore.template"
+            cp scripts/platform-local.mjs scripts/platform-local-data.mjs scripts/platform-local-rehearsal.mjs "$package/scripts/"
+            cp -R services/api/src "$package/services/api/"
+            test ! -e "$package/.dockerignore"
+            node "$package/scripts/platform-local-rehearsal.mjs" "$RUNNER_TEMP/source-backup"
             curl --fail http://127.0.0.1:4400/api/v2/health
           ' >"$log" 2>&1; then
             cat "$log"

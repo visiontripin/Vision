@@ -51,9 +51,15 @@ export async function rehearsal(backupPath) {
   let prepared = false;
   let cleanupOk = false;
   try {
-    for (const name of ['package.json', 'package-lock.json', 'Dockerfile.platform', '.dockerignore', '.env.platform.local']) {
+    for (const name of ['package.json', 'package-lock.json', 'Dockerfile.platform', '.env.platform.local']) {
       cpSync(path.join(ROOT, name), path.join(temp, name));
     }
+    // GitHub artifact archives omit dotfiles; packaged builds provide this
+    // template with a visible name instead. A checkout uses its .dockerignore.
+    const ignoreTemplate = path.join(ROOT, 'dockerignore.template');
+    const ignoreFile = existsSync(ignoreTemplate) ? ignoreTemplate : path.join(ROOT, '.dockerignore');
+    if (!existsSync(ignoreFile)) throw new Error('Docker ignore template is missing; extract the entire package.');
+    cpSync(ignoreFile, path.join(temp, '.dockerignore'));
     cpSync(path.join(ROOT, 'scripts'), path.join(temp, 'scripts'), { recursive: true });
     cpSync(path.join(ROOT, 'services', 'api', 'src'), path.join(temp, 'services', 'api', 'src'), { recursive: true });
     writeFileSync(path.join(temp, 'compose.platform.local.yml'), isolatedCompose(readFileSync(path.join(ROOT, 'compose.platform.local.yml'), 'utf8'), image));
