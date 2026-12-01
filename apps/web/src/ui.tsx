@@ -381,17 +381,38 @@ export function Waveform({
       return Math.max(0.04, (prev + value * 2 + next) / 4);
     });
 
+    // 1. Фоновая волна
+    ctx.fillStyle = 'rgba(255,255,255,0.17)';
     for (let i = 0; i < bars; i += 1) {
       const value = smoothed[i] ?? 0.2;
       const h = Math.max(2, value * (height - (compact ? 6 : 8)));
       const x = i * (barWidth + gap);
       const y = (height - h) / 2;
-      const isPlayed = i / bars <= played;
-      ctx.fillStyle = isPlayed ? '#ff5a1f' : 'rgba(255,255,255,0.17)';
       ctx.beginPath();
       const r = Math.min(barWidth / 2, 2);
       ctx.roundRect(x, y, barWidth, h, r);
       ctx.fill();
+    }
+
+    // 2. Плавная заливка прогресса (sub-pixel clip, как в SoundCloud)
+    const playedX = width * played;
+    if (playedX > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, playedX, height);
+      ctx.clip();
+      ctx.fillStyle = '#ff5a1f';
+      for (let i = 0; i < bars; i += 1) {
+        const value = smoothed[i] ?? 0.2;
+        const h = Math.max(2, value * (height - (compact ? 6 : 8)));
+        const x = i * (barWidth + gap);
+        const y = (height - h) / 2;
+        ctx.beginPath();
+        const r = Math.min(barWidth / 2, 2);
+        ctx.roundRect(x, y, barWidth, h, r);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   }, [peaks, progress, width, height, compact]);
 
