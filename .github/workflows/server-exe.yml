@@ -24,20 +24,8 @@ jobs:
       - run: npm run build
       - run: node scripts/build-server.mjs
 
-      - name: Build SEA blob and inject into vision-server.exe
-        shell: pwsh
-        run: |
-          @'
-          {
-            "main": "dist-server/vision-server.cjs",
-            "output": "dist-server/sea-prep.blob",
-            "disableExperimentalSEAWarning": true
-          }
-          '@ | Set-Content -Path sea-config.json -Encoding UTF8
-
-          node --experimental-sea-config sea-config.json
-          Copy-Item (Get-Command node).Source dist-server/vision-server.exe
-          npx --yes postject dist-server/vision-server.exe NODE_SEA_BLOB dist-server/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+      - name: Package vision-server.exe with pkg
+        run: npx --yes @yao-pkg/pkg dist-server/vision-server.mjs --targets node22-win-x64 --output dist-server/vision-server.exe
 
       - name: Upload vision-server.exe
         uses: actions/upload-artifact@v4
