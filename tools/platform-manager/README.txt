@@ -14,8 +14,9 @@ health и выводит число записей. Временные volumes �
 Это не проверка воспроизведения и не проверка готовности к публичному запуску.
 
 Для обновления предыдущей тестовой сборки замените EXE и файлы
-scripts/platform-local-data.mjs и scripts/platform-local-rehearsal.mjs,
-а также dockerignore.template из нового архива, пока программа закрыта.
+scripts/platform-local.mjs, scripts/platform-local-data.mjs и
+scripts/platform-local-rehearsal.mjs, а также dockerignore.template
+из нового архива, пока программа закрыта.
 Не переносите папку и не заменяйте .env.platform.local:
 имя папки влияет на имя проекта Docker Compose и доступ к его volumes.
 

@@ -122,7 +122,7 @@ async function main(command, args = []) {
 
   if (command === 'up') {
     const steps = [
-      ['up', '-d', 'database', 'redis', 'storage'],
+      ['up', '-d', '--wait', 'database', 'redis', 'storage'],
       ['build', 'api'],
       ['run', '--rm', '--no-deps', 'api', 'node', 'services/api/src/platform/migrate.js'],
       ['up', '-d', 'api', 'worker'],
@@ -141,7 +141,7 @@ async function main(command, args = []) {
 
   if (command === 'migrate') {
     const steps = [
-      ['up', '-d', 'database'],
+      ['up', '-d', '--wait', 'database'],
       ['build', 'api'],
       ['run', '--rm', '--no-deps', 'api', 'node', 'services/api/src/platform/migrate.js'],
     ];
