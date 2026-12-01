@@ -46,6 +46,7 @@ internal sealed class ManagerForm : Form
         AddButton("Запустить", async () => await StartStack());
         AddButton("Статус", async () => await RunCommand("status"));
         AddButton("Проверить API", async () => await CheckHealth());
+        AddButton("Резервная копия", async () => await Backup());
         AddButton("Остановить", async () => await RunCommand("down"));
         AddButton("Очистить экран", () => { output.Clear(); return Task.CompletedTask; });
         Controls.Add(output); Controls.Add(buttons); Controls.Add(note);
@@ -78,6 +79,30 @@ internal sealed class ManagerForm : Form
         }
         Write("Запуск сервисов. Первый запуск может занять несколько минут...");
         if (await RunCommand("up")) await CheckHealth();
+    }
+    private async Task Backup()
+    {
+        var confirm = MessageBox.Show(this,
+            "На время создания копии API и обработчик будут остановлены, затем запущены снова. " +
+            "Копия будет содержать приватные данные и сохранится в backups\\platform-v2 внутри рабочей папки. Продолжить?",
+            "Резервная копия Vision v2", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm != DialogResult.Yes) return;
+        Write("Создание резервной копии; не закрывайте программу и Docker Desktop...");
+        if (await RunCommand("backup"))
+        {
+            Write("Копия создана. Проверка хешей выполнена, но проверка восстановления ещё необходима.");
+            await CheckHealth();
+        }
+        else Write("Копия не подтверждена. Проверьте журнал и состояние сервисов.");
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (busy && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            MessageBox.Show(this, "Дождитесь завершения текущей операции.", "Vision v2", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        base.OnFormClosing(e);
     }
     private async Task<bool> RunCommand(string command)
     {

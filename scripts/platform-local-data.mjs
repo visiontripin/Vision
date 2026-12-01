@@ -267,6 +267,7 @@ export async function createPlatformBackup({ outputPath, leaveStoppedOnSuccess =
     setPrivatePermissions(path.join(directory, 'redis.rdb'));
 
     const manifest = await writeBackupManifest(directory, bucket, env.PLATFORM_DB_NAME);
+    await verifyPlatformBackup(directory, bucket, env.PLATFORM_DB_NAME);
     completed = true;
     console.log(`Created verified local platform backup at ${directory}`);
     console.log(`Database ${manifest.database.sizeBytes} bytes; Redis ${manifest.redis.sizeBytes} bytes; ${manifest.objects.count} S3 object(s), ${manifest.objects.totalBytes} bytes.`);
