@@ -60,11 +60,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/platform-local.mjs init
-          node scripts/platform-local.mjs up
-          node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
-          node scripts/platform-local-rehearsal.mjs "$RUNNER_TEMP/source-backup"
-          curl --fail http://127.0.0.1:4400/api/v2/health
+          log="$RUNNER_TEMP/rehearsal.log"
+          on_error() {
+            detail="$(tail -n 30 "$log" | tr '\r\n' ' ' | cut -c1-2500)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Isolated rehearsal failed::$detail"
+            cat "$log"
+          }
+          trap on_error ERR
+          {
+            node scripts/platform-local.mjs init
+            node scripts/platform-local.mjs up
+            node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
+            node scripts/platform-local-rehearsal.mjs "$RUNNER_TEMP/source-backup"
+            curl --fail http://127.0.0.1:4400/api/v2/health
+          } >"$log" 2>&1
+          cat "$log"
       - name: Clean up CI original project
         if: always()
         shell: bash
