@@ -61,21 +61,21 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/rehearsal.log"
-          on_error() {
-            detail="$(tail -n 30 "$log" | tr '\r\n' ' ' | cut -c1-2500)"
-            detail="${detail//'%'/'%25'}"
-            echo "::error title=Isolated rehearsal failed::$detail"
-            cat "$log"
-          }
-          trap on_error ERR
-          {
+          if bash -e -c '
             node scripts/platform-local.mjs init
             node scripts/platform-local.mjs up
             node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
             node scripts/platform-local-rehearsal.mjs "$RUNNER_TEMP/source-backup"
             curl --fail http://127.0.0.1:4400/api/v2/health
-          } >"$log" 2>&1
-          cat "$log"
+          ' >"$log" 2>&1; then
+            cat "$log"
+          else
+            detail="$(tail -n 30 "$log" | tr '\r\n' ' ' | cut -c1-2500)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Isolated rehearsal failed::$detail"
+            cat "$log"
+            exit 1
+          fi
       - name: Clean up CI original project
         if: always()
         shell: bash
