@@ -4,10 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'services/api/**'
-      - 'scripts/build-server.mjs'
-      - '.github/workflows/server-exe.yml'
 
 jobs:
   build-exe:
