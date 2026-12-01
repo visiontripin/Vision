@@ -45,10 +45,16 @@ jobs:
       - name: Windows packaged rehearsal preparation with Unicode paths
         shell: pwsh
         run: |
-          $lines = & node scripts/platform-rehearsal-windows-smoke.mjs release 2>&1
+          $ErrorActionPreference = 'Continue'
+          & node scripts/platform-rehearsal-windows-smoke.mjs release > "$env:RUNNER_TEMP\windows-smoke-out.txt" 2> "$env:RUNNER_TEMP\windows-smoke-err.txt"
           $code = $LASTEXITCODE
+          $lines = @(Get-Content "$env:RUNNER_TEMP\windows-smoke-out.txt") + @(Get-Content "$env:RUNNER_TEMP\windows-smoke-err.txt")
           $lines | ForEach-Object { Write-Host $_ }
-          if ($code -ne 0) { throw "Windows rehearsal preparation failed ($code): $($lines -join ' ')" }
+          if ($code -ne 0) {
+            $detail = ($lines -join ' ') -replace '%', '%25'
+            Write-Host "::error title=Windows rehearsal preparation failed::$detail"
+            exit $code
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: vision-v2-local-windows-test
