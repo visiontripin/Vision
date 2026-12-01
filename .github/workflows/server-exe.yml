@@ -1,0 +1,48 @@
+name: Build Windows Server EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'services/api/**'
+      - 'scripts/build-server.mjs'
+      - '.github/workflows/server-exe.yml'
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: node scripts/build-server.mjs
+
+      - name: Build SEA blob and inject into vision-server.exe
+        shell: pwsh
+        run: |
+          @'
+          {
+            "main": "dist-server/vision-server.cjs",
+            "output": "dist-server/sea-prep.blob",
+            "disableExperimentalSEAWarning": true
+          }
+          '@ | Set-Content -Path sea-config.json -Encoding UTF8
+
+          node --experimental-sea-config sea-config.json
+          Copy-Item (Get-Command node).Source dist-server/vision-server.exe
+          npx --yes postject dist-server/vision-server.exe NODE_SEA_BLOB dist-server/sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+
+      - name: Upload vision-server.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: vision-server-windows-x64
+          path: |
+            dist-server/vision-server.exe
+            apps/web/dist/
