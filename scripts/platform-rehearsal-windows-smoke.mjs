@@ -2,9 +2,10 @@
 // with a synthetic verified backup. It does not run Docker or use user data.
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { copyPackageTree } from './platform-local-rehearsal.mjs';
 
 const release = path.resolve(process.argv[2] || 'release');
 const scratch = mkdtempSync(path.join(os.tmpdir(), 'vision-smoke-'));
@@ -13,7 +14,7 @@ const backup = path.join(root, 'backups', 'тестовая копия');
 try {
   mkdirSync(root, { recursive: true });
   for (const name of ['scripts', 'services', 'package.json', 'package-lock.json', 'Dockerfile.platform', 'compose.platform.local.yml', 'dockerignore.template']) {
-    cpSync(path.join(release, name), path.join(root, name), { recursive: true });
+    copyPackageTree(path.join(release, name), path.join(root, name));
   }
   writeFileSync(path.join(root, '.env.platform.local'), 'PLATFORM_DB_NAME=vision_platform\nPLATFORM_S3_BUCKET=vision-media\n');
   mkdirSync(path.join(backup, 'objects'), { recursive: true });

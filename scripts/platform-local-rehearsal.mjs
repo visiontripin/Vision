@@ -3,13 +3,27 @@
 // operator's project: all mutating calls use a fresh, explicit project name.
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { verifyPlatformBackup } from './platform-local-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Copy explicitly rather than using recursive cpSync: exercise the same code
+// with Unicode paths in Windows CI. Never follow links from the package tree.
+export function copyPackageTree(source, destination) {
+  const stat = lstatSync(source);
+  if (stat.isSymbolicLink()) throw new Error('Package contains a symbolic link; refusing to copy.');
+  if (stat.isDirectory()) {
+    mkdirSync(destination, { recursive: true });
+    for (const entry of readdirSync(source)) copyPackageTree(path.join(source, entry), path.join(destination, entry));
+  } else if (stat.isFile()) {
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(source, destination);
+  } else throw new Error('Package contains an unsupported filesystem entry.');
+}
 
 export function isolatedCompose(text, image) {
   if (!/^vision-rehearsal-[a-f0-9]{24}:test$/.test(image)) throw new Error('Invalid rehearsal image name.');
@@ -55,7 +69,7 @@ export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
     console.log('Preparation: copying configuration files.');
     for (const name of ['package.json', 'package-lock.json', 'Dockerfile.platform', '.env.platform.local']) {
       console.log(`Preparation: copying ${name}.`);
-      cpSync(path.join(ROOT, name), path.join(temp, name));
+      copyPackageTree(path.join(ROOT, name), path.join(temp, name));
     }
     // GitHub artifact archives omit dotfiles; packaged builds provide this
     // template with a visible name instead. A checkout uses its .dockerignore.
@@ -63,11 +77,11 @@ export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
     const ignoreFile = existsSync(ignoreTemplate) ? ignoreTemplate : path.join(ROOT, '.dockerignore');
     if (!existsSync(ignoreFile)) throw new Error('Docker ignore template is missing; extract the entire package.');
     console.log('Preparation: copying Docker ignore template.');
-    cpSync(ignoreFile, path.join(temp, '.dockerignore'));
+    copyPackageTree(ignoreFile, path.join(temp, '.dockerignore'));
     console.log('Preparation: copying scripts.');
-    cpSync(path.join(ROOT, 'scripts'), path.join(temp, 'scripts'), { recursive: true });
+    copyPackageTree(path.join(ROOT, 'scripts'), path.join(temp, 'scripts'));
     console.log('Preparation: copying API source.');
-    cpSync(path.join(ROOT, 'services', 'api', 'src'), path.join(temp, 'services', 'api', 'src'), { recursive: true });
+    copyPackageTree(path.join(ROOT, 'services', 'api', 'src'), path.join(temp, 'services', 'api', 'src'));
     console.log('Preparation: validating isolated Compose configuration.');
     writeFileSync(path.join(temp, 'compose.platform.local.yml'), isolatedCompose(readFileSync(path.join(ROOT, 'compose.platform.local.yml'), 'utf8'), image));
     if (prepareOnly) {

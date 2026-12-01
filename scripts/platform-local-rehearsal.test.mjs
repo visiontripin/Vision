@@ -1,10 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { isolatedCompose } from './platform-local-rehearsal.mjs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { copyPackageTree, isolatedCompose } from './platform-local-rehearsal.mjs';
 
 const image = `vision-rehearsal-${'a'.repeat(24)}:test`;
 const original = readFileSync(new URL('../compose.platform.local.yml', import.meta.url), 'utf8');
+
+test('copies nested package files into a Unicode path', () => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'vision-copy-'));
+  try {
+    const source = path.join(temp, 'source');
+    const target = path.join(temp, 'Рабочий стол', 'destination');
+    mkdirSync(path.join(source, 'scripts'), { recursive: true });
+    writeFileSync(path.join(source, 'scripts', 'test.mjs'), 'test');
+    copyPackageTree(source, target);
+    assert.equal(readFileSync(path.join(target, 'scripts', 'test.mjs'), 'utf8'), 'test');
+  } finally { rmSync(temp, { recursive: true, force: true }); }
+});
 
 test('rehearsal removes host ports and uses a unique image without changing the source', () => {
   const result = isolatedCompose(original, image);
