@@ -1,0 +1,111 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text;
+
+namespace VisionPlatformManager;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        string root = AppContext.BaseDirectory;
+        if (args.Length == 1 && args[0] == "--self-test")
+        {
+            if (!File.Exists(Path.Combine(root, "runtime", "node.exe")) ||
+                !File.Exists(Path.Combine(root, "scripts", "platform-local.mjs")) ||
+                !File.Exists(Path.Combine(root, "compose.platform.local.yml")) ||
+                !File.Exists(Path.Combine(root, "services", "api", "src", "platform", "start.js"))) return 1;
+            try
+            {
+                using Process p = Process.Start(new ProcessStartInfo(Path.Combine(root, "runtime", "node.exe"), "--version") { UseShellExecute = false, CreateNoWindow = true })!;
+                p.WaitForExit();
+                return p.ExitCode;
+            }
+            catch { return 1; }
+        }
+        ApplicationConfiguration.Initialize();
+        Application.Run(new ManagerForm(root));
+        return 0;
+    }
+}
+
+internal sealed class ManagerForm : Form
+{
+    private readonly string root;
+    private readonly TextBox output = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Consolas", 10), BackColor = Color.White };
+    private readonly FlowLayoutPanel buttons = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(8) };
+    private bool busy;
+
+    public ManagerForm(string root)
+    {
+        this.root = root;
+        Text = "Vision v2 — локальный тестовый сервер";
+        Width = 940; Height = 680; MinimumSize = new Size(680, 480);
+        var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Только локальная техническая проверка v2. Не готовый публичный сервис.\nНужен запущенный Docker Desktop (Linux containers). Регистрация и загрузки отключены." };
+        AddButton("Запустить", async () => await StartStack());
+        AddButton("Статус", async () => await RunCommand("status"));
+        AddButton("Проверить API", async () => await CheckHealth());
+        AddButton("Остановить", async () => await RunCommand("down"));
+        AddButton("Очистить экран", () => { output.Clear(); return Task.CompletedTask; });
+        Controls.Add(output); Controls.Add(buttons); Controls.Add(note);
+        Write("Рабочая папка: " + root);
+        Write("Секреты и данные не отправляются разработчикам. Не публикуйте .env.platform.local и резервные копии.");
+    }
+    private void AddButton(string text, Func<Task> action)
+    {
+        var button = new Button { Text = text, AutoSize = true, Margin = new Padding(4), Padding = new Padding(8, 4, 8, 4) };
+        button.Click += async (_, _) => {
+            if (busy) return;
+            busy = true; buttons.Enabled = false;
+            try { await action(); } catch (Exception error) { Write("ОШИБКА: " + error.Message); }
+            finally { busy = false; buttons.Enabled = true; }
+        };
+        buttons.Controls.Add(button);
+    }
+    private void Write(string message)
+    {
+        if (IsDisposed || Disposing) return;
+        if (InvokeRequired) { BeginInvoke((Action)(() => Write(message))); return; }
+        output.AppendText(message + Environment.NewLine);
+    }
+    private async Task StartStack()
+    {
+        if (!File.Exists(Path.Combine(root, ".env.platform.local")))
+        {
+            Write("Создание локальных секретов...");
+            if (!await RunCommand("init")) return;
+        }
+        Write("Запуск сервисов. Первый запуск может занять несколько минут...");
+        if (await RunCommand("up")) await CheckHealth();
+    }
+    private async Task<bool> RunCommand(string command)
+    {
+        string node = Path.Combine(root, "runtime", "node.exe");
+        string script = Path.Combine(root, "scripts", "platform-local.mjs");
+        if (!File.Exists(node) || !File.Exists(script)) throw new FileNotFoundException("Архив распакован не полностью: отсутствует Node или скрипт. Распакуйте архив целиком.");
+        var info = new ProcessStartInfo(node) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        info.ArgumentList.Add(script); info.ArgumentList.Add(command);
+        using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        process.OutputDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
+        if (!process.Start()) throw new InvalidOperationException("Не удалось запустить процесс.");
+        process.BeginOutputReadLine(); process.BeginErrorReadLine();
+        await process.WaitForExitAsync();
+        process.WaitForExit(); // drain redirected output callbacks
+        Write($"Команда {command}: код завершения {process.ExitCode}.");
+        return process.ExitCode == 0;
+    }
+    private async Task CheckHealth()
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using var response = await client.GetAsync("http://127.0.0.1:4400/api/v2/health");
+            var text = await response.Content.ReadAsStringAsync();
+            Write($"Проверка API: HTTP {(int)response.StatusCode} {text}");
+        }
+        catch (HttpRequestException error) { Write("API недоступен: " + error.Message); }
+        catch (TaskCanceledException) { Write("API не ответил за 5 секунд."); }
+    }
+}

@@ -1,0 +1,47 @@
+name: Build v2 local Windows manager
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'arena/**']
+    paths:
+      - 'tools/platform-manager/**'
+      - '.github/workflows/platform-manager.yml'
+      - 'scripts/platform-local*.mjs'
+      - 'services/api/src/platform/**'
+      - 'compose.platform.local.yml'
+      - 'Dockerfile.platform'
+      - 'package*.json'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish local manager
+        run: dotnet publish tools/platform-manager/VisionPlatformManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o release
+      - name: Assemble local test stack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release/runtime, release/scripts, release/services/api/src | Out-Null
+          Copy-Item (Get-Command node).Source release/runtime/node.exe
+          Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs release/scripts/
+          Copy-Item -Recurse services/api/src/* release/services/api/src/
+          Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml, .dockerignore release/
+          Copy-Item tools/platform-manager/README.txt release/README.txt
+      - name: Smoke test packaged Windows executable
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path release/Vision-Platform-Local.exe) -ArgumentList '--self-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Packaged executable self-test failed: $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vision-v2-local-windows-test
+          path: release/
+          if-no-files-found: error
