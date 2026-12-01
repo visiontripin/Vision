@@ -23,10 +23,22 @@ jobs:
       - name: Package vision-server.exe with pkg
         run: npx --yes @yao-pkg/pkg dist-server/vision-server.mjs --targets node22-win-x64 --output dist-server/vision-server.exe
 
+      - name: Prepare release folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release/apps/web/dist | Out-Null
+          Copy-Item dist-server/vision-server.exe release/vision-server.exe
+          Copy-Item -Recurse -Force apps/web/dist/* release/apps/web/dist/
+          @"
+          @echo off
+          title Vision Audio Server
+          cd /d "%~dp0"
+          vision-server.exe
+          pause
+          "@ | Set-Content -Path release/start-server.bat -Encoding ASCII
+
       - name: Upload vision-server.exe
         uses: actions/upload-artifact@v4
         with:
           name: vision-server-windows-x64
-          path: |
-            dist-server/vision-server.exe
-            apps/web/dist/
+          path: release/

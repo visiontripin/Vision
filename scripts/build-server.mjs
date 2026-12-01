@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 mkdirSync('dist-server', { recursive: true });
 
 execSync(
-  'npx --yes esbuild services/api/src/start.js --bundle --platform=node --target=node22 --format=esm --outfile=dist-server/vision-server.mjs',
+  'npx --yes esbuild scripts/server-entry.mjs --bundle --platform=node --target=node22 --format=esm --outfile=dist-server/vision-server.mjs',
   { stdio: 'inherit' }
 );
 
