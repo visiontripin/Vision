@@ -13,6 +13,7 @@
     "dev": "npm run dev --workspace apps/web",
     "dev:api": "node --watch services/api/src/start.js",
     "build": "npm run build --workspace apps/web",
+    "build:server": "node scripts/build-server.mjs",
     "build:pages": "VITE_LOCAL_MODE=1 BASE_PATH=${BASE_PATH:-/Vision/} OUT_DIR=dist-pages npm run build --workspace apps/web",
     "start": "node services/api/src/start.js",
     "migrate:platform": "node services/api/src/platform/migrate.js",
