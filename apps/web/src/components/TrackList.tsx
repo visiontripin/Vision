@@ -8,6 +8,7 @@ import {
   cacheTrack, formatBytes, isTrackCached, offlineSupported, removeTrackCopy, useOffline,
 } from '../offline';
 import { announceReplica, sourceLabel, withdrawReplica } from '../seeds';
+import { EditTrackModal } from './EditTrackModal';
 import { ShareModal } from './ShareModal';
 import { canNativeShare, trackLink } from '../deep-link';
 import { SourcesModal } from './SourcesModal';
@@ -137,6 +138,7 @@ function TrackRow({
   total: number;
 }) {
   const { playlists, patchTrack, dropTrack, reload } = useLibrary();
+  const [editTrack, setEditTrack] = useState<Track | null>(null);
   const { current, playing, removeFromQueue, replaceTrack } = usePlayer();
   const { push } = useToast();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -478,6 +480,17 @@ function TrackRow({
               <Icon name="share" size={15} />
               <span>Поделиться ссылкой</span>
             </button>
+            <button
+              type="button"
+              className="menu__item"
+              onClick={() => {
+                setEditTrack(menuTrack);
+                setMenu(null);
+              }}
+            >
+              <Icon name="sliders" size={16} />
+              <span>Редактировать</span>
+            </button>
             {canNativeShare({
               hasNavigatorShare: typeof navigator !== 'undefined' && Boolean(navigator.share),
               userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
@@ -562,6 +575,8 @@ function TrackRow({
           document.body
         )}
       </div>
+
+      <EditTrackModal track={editTrack} onClose={() => setEditTrack(null)} />
 
       {shareOpen && (
         <ShareModal

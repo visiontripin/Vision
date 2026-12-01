@@ -203,11 +203,27 @@ export class LocalClient {
     return cloneTrack(found);
   }
 
-  async updateTrack(id: string, patch: Partial<Pick<Track, 'title' | 'artist' | 'album' | 'genre' | 'description' | 'liked'>>) {
+  async updateTrack(
+    id: string,
+    patch: Partial<Pick<Track, 'title' | 'artist' | 'album' | 'genre' | 'description' | 'liked'>> & {
+      coverBlob?: Blob | null;
+    }
+  ) {
     await this.init();
     const found = this.findTrack(id);
     if (!found) throw new Error('Трек не найден');
-    const next: StoredTrack = { ...found, ...patch } as StoredTrack;
+    const next: StoredTrack & { coverBlob?: Blob | null } = { ...found, ...patch };
+    if (patch.coverBlob !== undefined) {
+      next.coverBlob = patch.coverBlob;
+      next.cover = Boolean(patch.coverBlob);
+      const prevUrl = this.coverUrls.get(id);
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      if (patch.coverBlob) {
+        this.coverUrls.set(id, URL.createObjectURL(patch.coverBlob));
+      } else {
+        this.coverUrls.delete(id);
+      }
+    }
     await this.putTrack(next);
     this.trackStore = this.trackStore.map((track) => (track.id === id ? next : track));
     return cloneTrack(next);
