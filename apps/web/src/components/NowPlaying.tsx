@@ -162,6 +162,15 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
             >
               <Icon name="queue" size={18} />
             </button>
+            <button
+              type="button"
+              className="np__round"
+              aria-label="Менеджер звуковых эффектов"
+              title="Менеджер звуковых эффектов (DSP)"
+              onClick={() => player.setEffectsOpen(true)}
+            >
+              <Icon name="sliders" size={18} />
+            </button>
             <button type="button" className="np__round" aria-label="Поделиться ссылкой" onClick={() => setShareOpen(true)}>
               <Icon name="share" size={18} />
             </button>
