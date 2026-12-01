@@ -26,6 +26,8 @@ test('rehearsal removes host ports and uses a unique image without changing the 
   assert.doesNotMatch(result, /vision-platform-local:dev/);
   assert.equal(result.split(image).length - 1, 2);
   assert.match(original, /127\.0\.0\.1:4400:4400/);
+  const crlf = isolatedCompose(original.replace(/\r?\n/g, '\r\n'), image);
+  assert.equal(crlf, result);
   assert.match(result, /PLATFORM_REGISTRATION_ENABLED: "0"/);
   assert.match(result, /PLATFORM_UPLOADS_ENABLED: "0"/);
 });

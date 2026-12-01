@@ -27,7 +27,8 @@ export function copyPackageTree(source, destination) {
 
 export function isolatedCompose(text, image) {
   if (!/^vision-rehearsal-[a-f0-9]{24}:test$/.test(image)) throw new Error('Invalid rehearsal image name.');
-  let result = text;
+  // Windows checkout archives can contain CRLF, while Compose accepts LF.
+  let result = text.replace(/\r\n/g, '\n');
   for (const port of ['9001:9000', '4400:4400']) {
     const block = `    ports:\n      - "127.0.0.1:${port}"\n`;
     if (result.split(block).length !== 2) throw new Error(`Expected exactly one known ${port} mapping; refusing rehearsal.`);
