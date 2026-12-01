@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useLibrary } from '../state/library';
 import { usePlayer } from '../state/player';
 import { Cover, Icon, useToast, Waveform } from '../ui';
+import { EffectsModal } from './EffectsModal';
 import { NowPlaying } from './NowPlaying';
 
 export function PlayerBar() {
@@ -176,6 +177,16 @@ export function PlayerBar() {
         <button
           type="button"
           className="iconbtn"
+          aria-label="Менеджер звуковых эффектов"
+          title="Менеджер звуковых эффектов (DSP)"
+          aria-expanded={player.effectsOpen}
+          onClick={() => player.setEffectsOpen(true)}
+        >
+          <Icon name="sliders" size={18} />
+        </button>
+        <button
+          type="button"
+          className="iconbtn"
           aria-label="Очередь воспроизведения"
           aria-expanded={player.queueOpen}
           onClick={() => player.setQueueOpen(!player.queueOpen)}
@@ -185,6 +196,7 @@ export function PlayerBar() {
       </div>
 
       <NowPlaying open={expanded} onClose={() => setExpanded(false)} />
+      <EffectsModal />
     </div>
   );
 }

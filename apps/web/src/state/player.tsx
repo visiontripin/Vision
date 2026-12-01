@@ -6,6 +6,13 @@ import { api } from '../api';
 import { ensureMedia, getMedia, invalidateMedia } from '../media';
 import { offlinePlayable } from '../offline';
 import { useLibrary } from './library';
+import {
+  DEFAULT_EFFECTS_STATE,
+  EQ_FREQUENCIES,
+  loadEffectsState,
+  saveEffectsState,
+  type SoundEffectsState,
+} from '../effects';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -48,6 +55,11 @@ type PlayerValue = {
   setQueueOpen: (open: boolean) => void;
   removeFromQueue: (id: string) => void;
   replaceTrack: (track: Track) => void;
+  effects: SoundEffectsState;
+  effectsOpen: boolean;
+  setEffectsOpen: (open: boolean) => void;
+  setEffects: (updater: SoundEffectsState | ((prev: SoundEffectsState) => SoundEffectsState)) => void;
+  resetEffects: () => void;
 };
 
 const PlayerContext = createContext<PlayerValue | null>(null);
@@ -505,15 +517,120 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setQueue((prev) => prev.map((t) => (t.id === track.id ? track : t)));
   }, []);
 
+  /* ---- Менеджер звуковых эффектов (AIMP-style DSP) ---- */
+  const [effects, setEffectsState] = useState<SoundEffectsState>(() => loadEffectsState());
+  const [effectsOpen, setEffectsOpen] = useState(false);
+
+  const setEffects = useCallback(
+    (updater: SoundEffectsState | ((prev: SoundEffectsState) => SoundEffectsState)) => {
+      setEffectsState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        saveEffectsState(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const resetEffects = useCallback(() => {
+    const fresh: SoundEffectsState = {
+      ...DEFAULT_EFFECTS_STATE,
+      eqBands: [...DEFAULT_EFFECTS_STATE.eqBands],
+    };
+    saveEffectsState(fresh);
+    setEffectsState(fresh);
+  }, []);
+
+  const dspRef = useRef<{
+    ctx: AudioContext;
+    bass: BiquadFilterNode;
+    eq: BiquadFilterNode[];
+    delay: DelayNode;
+    delayGain: GainNode;
+    panner: StereoPannerNode;
+    preamp: GainNode;
+  } | null>(null);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const rate = Math.max(0.5, Math.min(2, (effects.speed / 100) * (effects.tempo / 100)));
+    audio.playbackRate = rate;
+
+    if (!dspRef.current && playing) {
+      try {
+        const Ctor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (typeof Ctor === 'function') {
+          const ctx = new Ctor();
+          const source = ctx.createMediaElementSource(audio);
+          const bass = ctx.createBiquadFilter();
+          bass.type = 'lowshelf';
+          bass.frequency.value = 90;
+
+          const eq = EQ_FREQUENCIES.map((freq) => {
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'peaking';
+            filter.frequency.value = freq;
+            filter.Q.value = 1.4;
+            return filter;
+          });
+
+          const delay = ctx.createDelay(1.0);
+          delay.delayTime.value = 0.24;
+          const delayGain = ctx.createGain();
+          delayGain.gain.value = 0;
+
+          const panner = ctx.createStereoPanner();
+          const preamp = ctx.createGain();
+
+          let head: AudioNode = source;
+          head.connect(bass);
+          head = bass;
+          for (const band of eq) {
+            head.connect(band);
+            head = band;
+          }
+          head.connect(panner);
+          head.connect(delay);
+          delay.connect(delayGain);
+          delayGain.connect(panner);
+          panner.connect(preamp);
+          preamp.connect(ctx.destination);
+
+          dspRef.current = { ctx, bass, eq, delay, delayGain, panner, preamp };
+        }
+      } catch {
+        /* CORS или отсутствие Web Audio API — работаем через стандартный <audio> */
+      }
+    }
+
+    const dsp = dspRef.current;
+    if (dsp) {
+      if (dsp.ctx.state === 'suspended' && playing) {
+        dsp.ctx.resume().catch(() => {});
+      }
+      dsp.bass.gain.value = (effects.bass / 100) * 12;
+      dsp.eq.forEach((band, i) => {
+        band.gain.value = effects.eqEnabled ? effects.eqBands[i] ?? 0 : 0;
+      });
+      dsp.delayGain.gain.value = (effects.echo / 100) * 0.45;
+      dsp.panner.pan.value = Math.max(-1, Math.min(1, effects.balance / 100));
+      dsp.preamp.gain.value = Math.pow(10, effects.preamp / 20);
+    }
+  }, [effects, playing]);
+
   const value = useMemo<PlayerValue>(
     () => ({
       queue, index, current, playing, position, duration, volume, muted, shuffle, repeat, queueOpen,
       play, playAt, playQueue, toggle, next: () => next(false), prev, seek, seekFraction, setVolume, toggleMute,
       toggleShuffle, cycleRepeat, setQueueOpen, removeFromQueue, replaceTrack,
+      effects, effectsOpen, setEffectsOpen, setEffects, resetEffects,
     }),
     [queue, index, current, playing, position, duration, volume, muted, shuffle, repeat, queueOpen,
       play, playAt, playQueue, toggle, next, prev, seek, seekFraction, setVolume, toggleMute, toggleShuffle,
-      cycleRepeat, removeFromQueue, replaceTrack]
+      cycleRepeat, removeFromQueue, replaceTrack, effects, effectsOpen, setEffects, resetEffects]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
