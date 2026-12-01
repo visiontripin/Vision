@@ -74,6 +74,11 @@ export async function rehearsal(backupPath) {
         console.log(`Removing only isolated project ${project} and its temporary volumes...`);
         run('docker', [...composeArgs, 'down', '--volumes', '--remove-orphans'], temp, env);
         cleanupOk = true;
+        const inspect = spawnSync('docker', ['image', 'inspect', image], { cwd: temp, env, stdio: 'ignore', windowsHide: true });
+        if (inspect.status === 0) {
+          const removal = spawnSync('docker', ['image', 'rm', image], { cwd: temp, env, stdio: 'inherit', windowsHide: true });
+          if (removal.error || removal.status !== 0) console.warn(`Could not remove temporary image tag ${image}.`);
+        }
       } catch (error) {
         console.error(`Isolated cleanup failed: ${error.message}. Keep the temporary folder for cleanup: ${temp}.`);
       }
