@@ -24,6 +24,9 @@ writeLog('INFO', `Base directory: ${baseDir}`);
 writeLog('INFO', `Host: ${process.env.HOST || '0.0.0.0'}, Port: ${process.env.PORT || '3000'}`);
 
 if (!process.env.HOST) process.env.HOST = '0.0.0.0';
+if (isPkg && !process.env.VISION_MIGRATIONS_DIR) {
+  process.env.VISION_MIGRATIONS_DIR = path.join(baseDir, 'migrations');
+}
 
 process.on('uncaughtException', (err) => {
   writeLog('ERROR', `Uncaught exception: ${err?.stack || err}`);
