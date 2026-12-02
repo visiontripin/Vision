@@ -33,6 +33,8 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
         run: npm run build:pages
+      - name: Проверка HTTPS-шлюза перед публикацией семейной страницы
+        run: node scripts/check-pages-backend.mjs
       - name: SPA-фолбэк и .nojekyll
         run: |
           cp apps/web/dist-pages/index.html apps/web/dist-pages/404.html
