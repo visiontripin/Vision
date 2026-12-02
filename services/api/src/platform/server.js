@@ -7,7 +7,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
 import { putPrivateAlbumCover, getPrivateAlbumCover, getAccountSharedAlbumCover } from './album-cover-storage.js';
-import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, createAccountSharedAlbumMediaUrl, getAccountSharedAlbumMediaObject } from './album-account-access.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl, getAccountSharedAlbumMediaObject } from './album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
@@ -71,6 +71,7 @@ const ROUTE_METHODS = new Map([
   ['/api/v2/admin/claims', ['GET']],
   ['/api/v2/uploads', ['POST']],
   ['/api/v2/album-drafts', ['GET', 'POST']],
+  ['/api/v2/shared-albums', ['GET']],
   ['/api/v2/playback/sessions', ['POST']],
   ['/api/v2/events', ['POST']],
   ['/api/v2/recommendations', ['GET']],
@@ -334,7 +335,7 @@ async function handleRequest(req, res, context) {
     }
     // Strict opt-in: only our Pages origin, only known family routes; never
     // allow credentialed cookies or reflect arbitrary origins/headers.
-    const familyRoute = pathname === '/api/v2/auth/register-invited' || pathname === '/api/v2/auth/login' || pathname === '/api/v2/auth/logout' || pathname === '/api/v2/me/artist' || pathname === '/api/v2/uploads' || pathname === '/api/v2/album-drafts' || uploadContentMatch || uploadCompleteMatch || albumCoverMatch || sharedAlbumCoverMatch || albumGrantMatch || albumRevokeMatch || sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch || albumDraftMatch;
+    const familyRoute = pathname === '/api/v2/auth/register-invited' || pathname === '/api/v2/auth/login' || pathname === '/api/v2/auth/logout' || pathname === '/api/v2/me/artist' || pathname === '/api/v2/uploads' || pathname === '/api/v2/album-drafts' || pathname === '/api/v2/shared-albums' || uploadContentMatch || uploadCompleteMatch || albumCoverMatch || sharedAlbumCoverMatch || albumGrantMatch || albumRevokeMatch || sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch || albumDraftMatch;
     if (pagesCorsEnabled && familyRoute) {
       res.setHeader('Vary', 'Origin');
       if (req.headers.origin === PAGES_ORIGIN) {
@@ -492,6 +493,12 @@ async function handleRequest(req, res, context) {
       assertAllowedFields(body, ['stageName', 'bio', 'links', 'offerVersion', 'rightsConfirmed']);
       const profile = await createArtistProfile(pool, user.id, body);
       sendJson(res, 201, profile);
+      return;
+    }
+    if (pathname === '/api/v2/shared-albums') {
+      if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      sendJson(res, 200, await listAccountSharedAlbums(pool, actor, url.searchParams));
       return;
     }
     if (sharedAlbumStreamMatch) {

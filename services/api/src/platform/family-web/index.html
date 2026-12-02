@@ -22,6 +22,7 @@
     </section>
     <section class="card workspace" id="album-panel" hidden>
       <div class="workspace-head"><div><div class="eyebrow">ВАША БИБЛИОТЕКА</div><h2>Для вас</h2><p id="welcome"></p></div><button class="outline" id="logout" type="button">Выйти</button></div>
+      <section class="shared-list"><h3>Доступные вам альбомы</h3><p class="hint">Здесь появляются альбомы, к которым вам предоставили доступ и обработка которых завершена.</p><ul id="shared-albums"></ul><p id="shared-empty" class="hint">Обновляем список…</p><button class="outline" type="button" id="refresh-shared">Обновить</button> <button class="outline" type="button" id="more-shared" hidden>Показать ещё</button></section>
       <form class="open-form" id="album-form"><label for="album-id">Идентификатор альбома</label><div><input id="album-id" name="albumId" placeholder="Вставьте идентификатор или откройте ссылку" required><button class="primary" type="submit">Открыть ↗</button></div></form>
       <p class="hint">Ссылка на альбом работает только для аккаунта, которому владелец предоставил доступ.</p>
       <section id="album-content" class="album" hidden>

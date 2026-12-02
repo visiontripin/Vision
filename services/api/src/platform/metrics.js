@@ -23,6 +23,7 @@ const STATIC_ROUTES = new Set([
   '/api/v2/admin/claims',
   '/api/v2/uploads',
   '/api/v2/album-drafts',
+  '/api/v2/shared-albums',
   '/api/v2/playback/sessions',
   '/api/v2/events',
   '/api/v2/recommendations',

@@ -14,6 +14,7 @@ const backendOrigin = location.origin;
 const apiUrl = path => backendOrigin === location.origin ? path : new URL(path, backendOrigin).href;
 let coverObjectUrl = null;
 let draftCursor = null;
+let sharedCursor = null;
 const status = message => { $('status').textContent = message; };
 function secureUrl(url) {
   return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
@@ -73,6 +74,7 @@ function signOut() {
   $('share-result').hidden = true; $('upload-button').hidden = false; $('upload-progress').replaceChildren();
   $('draft-access-form').reset(); $('draft-access-form').elements.albumId.replaceChildren(new Option('Обновите список', ''));
   $('draft-share-result').hidden = true; $('draft-share-link').value = ''; $('more-drafts').hidden = true; draftCursor = null;
+  $('shared-albums').replaceChildren(); $('more-shared').hidden = true; $('shared-empty').textContent = ''; sharedCursor = null;
   clearAlbum();
   $('account-id').textContent = '';
   $('welcome').textContent = '';
@@ -165,6 +167,29 @@ $('register-form').addEventListener('submit', async event => {
   } finally { form.elements.password.value = ''; form.elements.invitationCode.value = ''; $('register-button').disabled = false; }
 });
 
+async function loadSharedAlbums(append = false) {
+  if (!accessToken) return;
+  const sessionToken = accessToken;
+  try {
+    const query = append && sharedCursor ? `?limit=50&after=${encodeURIComponent(sharedCursor)}` : '?limit=50';
+    const data = await request(`/api/v2/shared-albums${query}`);
+    if (sessionToken !== accessToken) return;
+    const list = $('shared-albums');
+    if (!append) list.replaceChildren();
+    for (const album of data.items) {
+      if (!UUID.test(album.id)) continue;
+      const li = document.createElement('li'), button = document.createElement('button');
+      button.type = 'button'; button.className = 'track'; button.textContent = `${album.title} — ${album.artistDisplay}`;
+      button.addEventListener('click', () => { $('album-id').value = album.id; void openAlbum(album.id); });
+      li.append(button); list.append(li);
+    }
+    sharedCursor = data.nextCursor || null; $('more-shared').hidden = !sharedCursor;
+    $('shared-empty').textContent = list.children.length ? '' : 'Пока нет доступных альбомов. Обновите список позже.';
+  } catch { if (sessionToken === accessToken) $('shared-empty').textContent = 'Не удалось обновить список. Попробуйте ещё раз.'; }
+}
+$('refresh-shared').addEventListener('click', () => void loadSharedAlbums());
+$('more-shared').addEventListener('click', () => void loadSharedAlbums(true));
+
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!safeOrigin) { status('Для входа требуется защищённое HTTPS-соединение.'); return; }
@@ -188,6 +213,7 @@ $('login-form').addEventListener('submit', async event => {
     status('');
     const id = new URL(location.href).searchParams.get('album');
     if (id) { $('album-id').value = id; await openAlbum(id); }
+    void loadSharedAlbums();
   } catch (error) {
     form.elements.password.value = '';
     status(error.status === 401 ? 'Неверная почта или пароль.' : 'Не удалось войти. Проверьте доступность сервера.');

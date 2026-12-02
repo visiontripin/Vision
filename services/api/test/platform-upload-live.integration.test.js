@@ -84,6 +84,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal((await request(accessPath, { method: 'POST', token, body: accountGrant })).status, 200);
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
     assert.equal((await request(sharedPath, { token: second.data.accessToken })).status, 404);
+    assert.deepEqual((await request('/api/v2/shared-albums', { token: second.data.accessToken })).data.items, []);
     assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
     assert.equal((await request(privateMediaPath, { token: second.data.accessToken })).status, 404);
 
@@ -161,6 +162,8 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal(sharedCover.status, 200);
     assert.equal((await sharp(Buffer.from(await sharedCover.arrayBuffer())).metadata()).format, 'jpeg');
     assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${token}` } })).status, 404);
+    assert.deepEqual((await request('/api/v2/shared-albums', { token: second.data.accessToken })).data.items.map(item => item.id), [draft.id]);
+    assert.deepEqual((await request('/api/v2/shared-albums', { token })).data.items, []);
     const sharedHttp = await request(sharedPath, { token: second.data.accessToken });
     assert.equal(sharedHttp.status, 200);
     assert.equal(sharedHttp.data.tracks[0].id, trackId);
@@ -237,6 +240,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal((await request(privateMediaPath, { token: second.data.accessToken })).status, 404);
     assert.equal((await request(sharedPath, { token: second.data.accessToken })).status, 404);
     assert.equal((await fetch(base + proxyMedia.data.url)).status, 404);
+    assert.deepEqual((await request('/api/v2/shared-albums', { token: second.data.accessToken })).data.items, []);
     assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
     // Signed S3 URLs cannot be retroactively revoked; this limitation is documented.
     assert.equal((await fetch(privateMedia.data.url, { headers: { range: 'bytes=0-31' } })).status, 206);

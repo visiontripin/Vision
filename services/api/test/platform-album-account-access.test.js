@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
-import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, createAccountSharedAlbumMediaUrl } from '../src/platform/album-account-access.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl } from '../src/platform/album-account-access.js';
 import { createPrivateAlbumDraft } from '../src/platform/albums.js';
 
 test('named-account album grants require rights, reject strangers, expiry, claims and unprocessed media', async () => {
@@ -25,6 +25,7 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     await assert.rejects(grantAlbumAccountAccess(pool, stranger, draft.id, opts), e => e.code === 'not_found');
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
     await grantAlbumAccountAccess(pool, owner, draft.id, opts);
+    assert.deepEqual((await listAccountSharedAlbums(pool, listener, new URLSearchParams())).items, [], 'unfinished albums are not listed');
     const signed = [];
     const storage = { createDownloadUrl: async args => { signed.push(args); return 'https://storage.invalid/signed'; } };
     await assert.rejects(createAccountSharedAlbumMediaUrl(pool, listener, draft.id, trackId, { storage }), e => e.code === 'not_found');
@@ -39,6 +40,10 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     await pool.query("UPDATE tracks SET fingerprint = '{\"ingestComplete\":true}' WHERE id = $1", [secondTrackId]);
     const secondMedia = (await pool.query("INSERT INTO media_objects (track_id, object_kind, bucket_name, object_key, sha256, size_bytes, content_type) VALUES ($1, 'aac', 'test', 'test-two', $2, 1, 'audio/mp4') RETURNING id", [secondTrackId, 'b'.repeat(64)])).rows[0].id;
     await pool.query("INSERT INTO track_variants (track_id, media_object_id, codec) VALUES ($1, $2, 'aac')", [secondTrackId, secondMedia]);
+    assert.deepEqual((await listAccountSharedAlbums(pool, listener, new URLSearchParams())).items, [{ id: draft.id, title: 'Private', artistDisplay: 'Artist' }]);
+    assert.deepEqual((await listAccountSharedAlbums(pool, stranger, new URLSearchParams())).items, []);
+    await assert.rejects(listAccountSharedAlbums(pool, listener, new URLSearchParams('limit=0')), e => e.code === 'invalid_input');
+    await assert.rejects(listAccountSharedAlbums(pool, listener, new URLSearchParams('limit=1&limit=2')), e => e.code === 'invalid_input');
     assert.deepEqual((await getAccountSharedAlbum(pool, listener, draft.id)).tracks, [{ id: trackId, position: 1, title: 'First' }, { id: secondTrackId, position: 2, title: 'Second' }]);
     await assert.rejects(createAccountSharedAlbumMediaUrl(pool, stranger, draft.id, trackId, { storage }), e => e.code === 'not_found');
     await assert.rejects(createAccountSharedAlbumMediaUrl(pool, listener, draft.id, trackId, { storage, codec: 'original' }), e => e.code === 'invalid_input');
@@ -47,6 +52,7 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     assert.equal(media.codec, 'aac'); assert.equal(media.expiresInSeconds, 60); assert.equal(signed.length, 1);
 
     await pool.query("INSERT INTO rights_claims (track_id, status) VALUES ($1, 'open')", [trackId]);
+    assert.deepEqual((await listAccountSharedAlbums(pool, listener, new URLSearchParams())).items, [], 'claims hide albums from list');
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
     await assert.rejects(createAccountSharedAlbumMediaUrl(pool, listener, draft.id, trackId, { storage }), e => e.code === 'not_found');
     assert.equal(signed.length, 1);
@@ -59,6 +65,7 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     await pool.query("UPDATE users SET status='active' WHERE id=$1", [listener.id]);
     await assert.rejects(revokeAlbumAccountAccess(pool, stranger, draft.id, listener.id), e => e.code === 'not_found');
     await revokeAlbumAccountAccess(pool, owner, draft.id, listener.id);
+    assert.deepEqual((await listAccountSharedAlbums(pool, listener, new URLSearchParams())).items, [], 'revocation hides list entry');
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
     await assert.rejects(createAccountSharedAlbumMediaUrl(pool, listener, draft.id, trackId, { storage }), e => e.code === 'not_found');
     assert.equal(signed.length, 1);

@@ -395,6 +395,9 @@ export const PLATFORM_OPENAPI = {
         responses: { 200: { description: 'Access revoked.' }, 400: { description: 'Invalid identifier.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or access not found.' } },
       },
     },
+    '/api/v2/shared-albums': {
+      get: { operationId: 'listAccountSharedAlbums', security: [{ bearerAuth: [] }], description: 'Experimental, disabled by default. Lists only albums with active grants and all tracks ready and eligible.', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } }, { name: 'after', in: 'query', schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Private account-scoped album page.' }, 400: { description: 'Invalid list parameters.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled.' } } },
+    },
     '/api/v2/shared-albums/{id}': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       get: {

@@ -33,7 +33,8 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
     else if (url === '/api/v2/auth/logout') {
       if (logoutFails) return { ok: false, status: 503 };
       data = { ok: true };
-    } else if (url === '/api/v2/album-drafts?limit=50') data = { items: [{ id: albumId, title: '<unsafe>', artistDisplay: 'Artist' }], nextCursor: accountId };
+    } else if (url === '/api/v2/shared-albums?limit=50') data = { items: [{ id: albumId, title: '<shared>', artistDisplay: 'Artist' }], nextCursor: null };
+    else if (url === '/api/v2/album-drafts?limit=50') data = { items: [{ id: albumId, title: '<unsafe>', artistDisplay: 'Artist' }], nextCursor: accountId };
     else if (url === `/api/v2/album-drafts?limit=50&after=${accountId}`) data = { items: [{ id: trackId, title: 'Another', artistDisplay: 'Artist' }], nextCursor: null };
     else if (url === '/api/v2/uploads') {
       if (rateLimitOnce && !rateLimited) { rateLimited = true; return { ok: false, status: 429, headers: { get: () => '1' } }; }
@@ -242,6 +243,7 @@ test('Pages client sends credentials only to the pinned backend and keeps invita
       let data;
       if (target.pathname.endsWith('/login')) data = { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', user: { id: accountId, displayName: 'Listener', role: 'listener' } };
       else if (target.pathname.endsWith('/logout')) data = { ok: true };
+      else if (target.pathname === '/api/v2/shared-albums') data = { items: [], nextCursor: null };
       else if (target.pathname.endsWith('/cover')) return { ok: false, status: 404 };
       else if (target.pathname.endsWith('/media')) data = { url: `/api/v2/shared-albums/${albumId}/tracks/${trackId}/stream?ticket=fixture` };
       else data = { id: albumId, title: 'Album', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: 'Track' }] };
@@ -278,5 +280,21 @@ test('Pages album upload sends audio, cover and bearer credentials to pinned bac
     assert.equal(cover.options.headers.authorization, 'Bearer access-secret');
     assert.ok(f.calls.every(c => c.rawUrl.startsWith('https://family.example.test/')));
     assert.equal(f.document.getElementById('share-link').value, `https://visiontripin.github.io/family?album=${albumId}`);
+  } finally { f.close(); }
+});
+
+test('listener opens root and sees shared albums after login without an invitation URL', async () => {
+  const f = fixture();
+  try {
+    f.window.history.replaceState(null, '', '/family');
+    await login(f);
+    const buttons = f.document.querySelectorAll('#shared-albums button');
+    assert.equal(buttons.length, 1);
+    assert.equal(buttons[0].textContent, '<shared> — Artist');
+    assert.equal(f.document.querySelector('#shared-albums shared'), null);
+    buttons[0].click(); await tick(); await tick();
+    assert.equal(f.document.getElementById('album-title').textContent, '<img src=x onerror=alert(1)>');
+    f.document.getElementById('logout').click();
+    assert.equal(f.document.querySelectorAll('#shared-albums button').length, 0);
   } finally { f.close(); }
 });

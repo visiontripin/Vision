@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createServer as createHttpsServer } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { buildPagesFamily } from './build-pages-family.mjs';
+import { createFamilyPublicGateway } from '../services/api/src/platform/family-public-gateway.js';
 import { chromium } from 'playwright-core';
 
 if (process.env.PLATFORM_DISPOSABLE_SMOKE !== '1') throw new Error('Refusing to create synthetic accounts or media outside the disposable CI stack.');
@@ -41,6 +42,7 @@ const password = 'synthetic browser password only 123!';
 // CORS remains active and is separately checked with a hostile origin below.
 let tempRoot;
 let proxy;
+let gateway;
 let pagesDirectory;
 const proxyEvents = [];
 let siteUrl = `${base}/family`;
@@ -48,9 +50,11 @@ if (pagesTest) {
   tempRoot = await mkdtemp(path.join(os.tmpdir(), 'vision-pages-browser-'));
   const key = path.join(tempRoot, 'key.pem'), cert = path.join(tempRoot, 'cert.pem');
   command('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=family.example.test']);
+  gateway = createFamilyPublicGateway({ host: '127.0.0.1', port: 4400 });
+  await new Promise((resolve, reject) => { gateway.once('error', reject); gateway.listen(0, '127.0.0.1', resolve); });
   proxy = createHttpsServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
     proxyEvents.push(`${req.method} ${String(req.url || '').split('?')[0]} origin=${req.headers.origin || '-'} preflight=${req.headers['access-control-request-method'] || '-'} private-network=${req.headers['access-control-request-private-network'] || '-'}`);
-    const upstream = httpRequest({ host: '127.0.0.1', port: 4400, method: req.method, path: req.url, headers: req.headers }, upstreamResponse => {
+    const upstream = httpRequest({ host: '127.0.0.1', port: gateway.address().port, method: req.method, path: req.url, headers: req.headers }, upstreamResponse => {
       res.writeHead(upstreamResponse.statusCode || 502, upstreamResponse.headers);
       upstreamResponse.pipe(res);
     });
@@ -134,36 +138,38 @@ try {
   // Navigation clears in-memory tokens; the listener must sign in again.
   let sharedStatus = null;
   listener.page.on('response', response => { if (new URL(response.url()).pathname.startsWith('/api/v2/shared-albums/')) sharedStatus = response.status(); });
-  await listener.page.goto(invitation);
+  // Listener visits the ordinary site root, not a per-album URL.
+  await listener.page.goto(siteUrl);
   await listener.page.locator('#login-form [name=email]').fill(listener.email);
   await listener.page.locator('#login-form [name=password]').fill(password);
   await listener.page.locator('#login-button').click();
   await listener.page.locator('#album-panel').waitFor({ state: 'visible' });
-  // Worker completion is asynchronous. Re-open by ID until every track is ready.
+  // The owner may share before processing finishes. The root-page account
+  // library should show only ready albums, without needing an invitation URL.
   const deadline = Date.now() + 90000;
-  while (!(await listener.page.locator('#tracks button').count()) && Date.now() < deadline) {
+  while (!(await listener.page.locator('#shared-albums button').count()) && Date.now() < deadline) {
     await listener.page.waitForTimeout(1500);
     const [response] = await Promise.all([
-      listener.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v2/shared-albums/${new URL(invitation).searchParams.get('album')}`),
-      listener.page.locator('#album-form button').click(),
+      listener.page.waitForResponse(response => new URL(response.url()).pathname === '/api/v2/shared-albums'),
+      listener.page.locator('#refresh-shared').click(),
     ]);
-    if (response.status() === 200) {
-      // The HTTP response event precedes JSON parsing and DOM updates. Do not
-      // clear a successful render by submitting again in the middle of it.
-      await listener.page.waitForFunction(() => document.querySelectorAll('#tracks button').length > 0, null, { timeout: 10000 });
+    assert.equal(response.status(), 200);
+    const payload = await response.json();
+    if (payload.items.length) {
+      await listener.page.locator('#shared-albums button').first().waitFor({ state: 'visible', timeout: 10000 });
       break;
     }
   }
-  const count = await listener.page.locator('#tracks button').count();
-  if (count !== 2) {
+  if (!(await listener.page.locator('#shared-albums button').count())) {
     const albumId = new URL(invitation).searchParams.get('album');
     assert.match(albumId || '', /^[0-9a-f-]{36}$/);
     const sql = `SELECT t.status,t.visibility,t.fingerprint->>'ingestComplete' AS ingest, count(tv.id) AS variants FROM album_draft_tracks dt JOIN tracks t ON t.id=dt.track_id LEFT JOIN track_variants tv ON tv.track_id=t.id WHERE dt.album_id='${albumId}' GROUP BY t.id ORDER BY t.created_at`;
     const details = command('docker', ['compose', '--env-file', '.env.platform.local', '-f', 'compose.platform.local.yml', 'exec', '-T', 'database', 'sh', '-c', 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"', 'sh', sql], { encoding: 'utf8' }).trim();
-    const statusText = await listener.page.locator('#status').innerText();
-    throw new Error(`Album did not become available: HTTP ${sharedStatus}; UI ${statusText}; track status|visibility|ingest|variants: ${details}`);
+    throw new Error(`Album did not appear in listener library: ${await listener.page.locator('#shared-empty').innerText()}; track status|visibility|ingest|variants: ${details}`);
   }
-  assert.equal(count, 2);
+  await listener.page.locator('#shared-albums button').first().click();
+  await listener.page.locator('#tracks button').first().waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal(await listener.page.locator('#tracks button').count(), 2);
   await listener.page.locator('#album-cover').waitFor({ state: 'visible' });
   await listener.page.locator('#tracks button').first().click();
   await listener.page.waitForFunction(() => {
@@ -180,5 +186,6 @@ try {
   for (const context of contexts) await context.close();
   await browser.close();
   if (proxy) await new Promise(resolve => proxy.close(resolve));
+  if (gateway) await new Promise(resolve => gateway.close(resolve));
   if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
 }

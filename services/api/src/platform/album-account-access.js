@@ -85,6 +85,29 @@ export const SHARED_ALBUM_QUERY = `
   `;
 
 /**
+ * List only albums the active listener can open now, using exactly the same
+ * readiness/rights checks as direct access. Cursor order is stable UUID order.
+ * @param {import('pg').Pool} pool @param {{id:string}|null} actor @param {URLSearchParams} params
+ */
+export async function listAccountSharedAlbums(pool, actor, params) {
+  requireActor(actor);
+  for (const key of params.keys()) if (!['limit', 'after'].includes(key) || params.getAll(key).length !== 1) throw invalid('Invalid list parameters.');
+  const rawLimit = params.get('limit');
+  if (rawLimit !== null && !/^(?:[1-9]|[1-9][0-9]|100)$/.test(rawLimit)) throw invalid('Limit must be between 1 and 100.');
+  const limit = rawLimit === null ? 50 : Number(rawLimit);
+  const after = params.get('after');
+  if (after !== null && !validId(after)) throw invalid('Invalid album cursor.');
+  const shared = SHARED_ALBUM_QUERY.replace('WHERE d.id = $1 AND g.recipient_id = $2', 'WHERE d.id = granted.album_id AND g.recipient_id = $1');
+  const result = await pool.query(`SELECT s.id, s.title, s.artist_display FROM album_draft_account_grants granted
+    CROSS JOIN LATERAL (${shared}) s
+    WHERE granted.recipient_id = $1 AND granted.revoked_at IS NULL AND granted.expires_at > now()
+      AND ($2::uuid IS NULL OR granted.album_id > $2::uuid) AND s.all_ready
+    ORDER BY granted.album_id LIMIT $3`, [actor.id, after, limit + 1]);
+  const rows = result.rows.slice(0, limit);
+  return { items: rows.map(row => ({ id: row.id, title: row.title, artistDisplay: row.artist_display })), nextCursor: result.rows.length > limit ? rows[rows.length - 1].id : null };
+}
+
+/**
  * Issue a short-lived URL only for an eligible processed variant in this album.
  * Revoking a grant stops new issuance but cannot invalidate an already-issued
  * S3 URL or bytes already received. Never log or store the returned URL.
