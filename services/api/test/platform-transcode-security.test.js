@@ -30,3 +30,42 @@ test('FFmpeg refuses network references embedded in an untrusted playlist', { sk
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+// A playlist pointing at an otherwise valid local audio file must not be
+// interpreted as an upload: protocol restrictions alone allow file access.
+test('FFmpeg refuses local file references in untrusted playlists', { skip: !ffmpegExists && 'FFmpeg unavailable; live CI covers this test.' }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'vision-ffmpeg-local-test-'));
+  try {
+    const audio = path.join(directory, 'private.wav');
+    const fixture = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-y', audio], { stdio: 'ignore' });
+    assert.equal(fixture.status, 0, 'synthetic private fixture created');
+    const input = path.join(directory, 'untrusted.m3u8');
+    await writeFile(input, `#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:1,\n${audio}\n#EXT-X-ENDLIST\n`);
+    await assert.rejects(transcodeAudioFile(input, { timeoutMs: 5000 }), e => e.code === 'ffmpeg_failed');
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('supported audio containers still transcode with the demuxer allowlist', { skip: !ffmpegExists && 'FFmpeg unavailable; live CI covers this test.', timeout: 120_000 }, async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'vision-ffmpeg-formats-'));
+  const fixtures = [
+    ['mp3', 'libmp3lame'], ['wav', 'pcm_s16le'], ['ogg', 'libopus'],
+    ['flac', 'flac'], ['m4a', 'aac'], ['aac', 'aac'], ['webm', 'libopus'],
+  ];
+  try {
+    for (const [extension, codec] of fixtures) {
+      const input = path.join(directory, `fixture.${extension}`);
+      const created = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', codec, '-y', input], { stdio: 'ignore' });
+      assert.equal(created.status, 0, `create ${extension} fixture`);
+      const output = await transcodeAudioFile(input, { timeoutMs: 15_000 });
+      try {
+        assert.deepEqual(output.variants.map(v => v.codec), ['opus', 'aac'], `${extension} output`);
+      } finally {
+        await output.cleanup();
+      }
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

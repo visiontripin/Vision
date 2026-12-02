@@ -64,7 +64,11 @@ export async function transcodeAudioFile(inputPath, {
   const opusPath = path.join(directory, 'transcoded.ogg');
   const aacPath = path.join(directory, 'transcoded.m4a');
   try {
-    const common = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-i', inputPath,
+    // Permit only the demuxers corresponding to supported audio containers. In
+    // particular, never interpret a user upload as HLS, concat or another
+    // playlist that could refer to local files. This is not a decoder sandbox.
+    const common = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+      '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mp3,wav,ogg,flac,mov,matroska,webm,aac', '-i', inputPath,
       '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'];
     await runFfmpeg(ffmpegPath, [
       ...common, '-c:a', 'libopus', '-b:a', '96k', '-application', 'audio', '-f', 'ogg', opusPath,
