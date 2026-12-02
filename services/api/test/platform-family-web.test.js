@@ -41,7 +41,7 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
     else if (url === `/api/v2/album-drafts/${albumId}/access`) data = { ok: true };
     else if (url === `/api/v2/album-drafts/${albumId}/access/${trackId}`) data = { ok: true };
     else if (url === `/api/v2/shared-albums/${albumId}`) data = { id: albumId, title: '<img src=x onerror=alert(1)>', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: '<script>bad()</script>' }] };
-    else if (url === `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media`) data = { url: 'https://private-storage.test/file?signature=secret' };
+    else if (url === `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media?transport=proxy`) data = { url: `/api/v2/shared-albums/${albumId}/tracks/${trackId}/stream?ticket=secret` };
     else throw new Error(`unexpected URL ${url}`);
     return { ok: true, status: 200, json: async () => data };
   };
@@ -73,8 +73,8 @@ test('private listener signs in, opens invitation and plays only after a fresh m
     assert.equal(f.calls[2].options.headers.authorization, 'Bearer access-secret');
     assert.equal(f.window.localStorage.length, 0); assert.equal(f.window.sessionStorage.length, 0);
     f.document.querySelector('#tracks button').click(); await tick(); await tick();
-    assert.equal(f.calls.at(-1).url, `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media`);
-    assert.match(f.document.getElementById('audio').src, /signature=secret/);
+    assert.equal(f.calls.at(-1).url, `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media?transport=proxy`);
+    assert.match(f.document.getElementById('audio').src, /ticket=secret/);
     f.document.getElementById('logout').click();
     assert.equal(f.document.getElementById('login-panel').hidden, false);
     assert.equal(f.document.getElementById('audio').hasAttribute('src'), false);

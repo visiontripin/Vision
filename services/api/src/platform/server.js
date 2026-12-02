@@ -1,11 +1,13 @@
 // @ts-check
 import { createServer } from 'node:http';
+import { pipeline } from 'node:stream/promises';
+import { issueFamilyStreamTicket, verifyFamilyStreamTicket } from './family-stream-ticket.js';
 import { readFile } from 'node:fs/promises';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
 import { putPrivateAlbumCover, getPrivateAlbumCover, getAccountSharedAlbumCover } from './album-cover-storage.js';
-import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, createAccountSharedAlbumMediaUrl } from './album-account-access.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, createAccountSharedAlbumMediaUrl, getAccountSharedAlbumMediaObject } from './album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
@@ -290,6 +292,7 @@ async function handleRequest(req, res, context) {
   const sharedAlbumCoverMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/cover$/.exec(pathname);
   const albumGrantMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access$/.exec(pathname);
   const albumRevokeMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access\/([^/]+)$/.exec(pathname);
+  const sharedAlbumStreamMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/tracks\/([^/]+)\/stream$/.exec(pathname);
   const sharedAlbumMediaMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/tracks\/([^/]+)\/media$/.exec(pathname);
   const sharedAlbumMatch = /^\/api\/v2\/shared-albums\/([^/]+)$/.exec(pathname);
   const albumDraftMatch = /^\/api\/v2\/album-drafts\/([^/]+)$/.exec(pathname);
@@ -311,7 +314,7 @@ async function handleRequest(req, res, context) {
       || (sharedAlbumCoverMatch ? ['GET'] : undefined)
       || (albumGrantMatch ? ['POST'] : undefined)
       || (albumRevokeMatch ? ['DELETE'] : undefined)
-      || (sharedAlbumMediaMatch || sharedAlbumMatch ? ['GET'] : undefined)
+      || (sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch ? ['GET'] : undefined)
       || (albumDraftMatch ? ['GET', 'DELETE'] : undefined)
       || (trackPublishMatch ? ['POST'] : undefined)
       || (playbackSessionRevokeMatch ? ['POST'] : undefined)
@@ -450,6 +453,32 @@ async function handleRequest(req, res, context) {
       sendJson(res, 201, profile);
       return;
     }
+    if (sharedAlbumStreamMatch) {
+      if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const [albumId, trackId] = [sharedAlbumStreamMatch[1], sharedAlbumStreamMatch[2]];
+      const ticket = verifyFamilyStreamTicket(signingKey, url.searchParams.get('ticket'), albumId, trackId);
+      const media = await getAccountSharedAlbumMediaObject(pool, ticket, albumId, trackId, ticket.codec);
+      if (!storage) throw new PlatformAuthError('storage_unavailable', 503, 'Private media storage is not configured.');
+      const range = req.headers.range;
+      if (range && (typeof range !== 'string' || range.length > 128 || !/^bytes=(?:[0-9]+-[0-9]*|-[1-9][0-9]*)$/.test(range))) {
+        throw new PlatformAuthError('invalid_range', 416, 'Only a single byte range is supported.');
+      }
+      let object;
+      try { object = await storage.getPrivateObjectStream(media.object_key, { range }); }
+      catch (error) {
+        if (error?.$metadata?.httpStatusCode === 416 || error?.name === 'InvalidRange') throw new PlatformAuthError('invalid_range', 416, 'Range is not satisfiable.');
+        if (error?.$metadata?.httpStatusCode === 404 || error?.name === 'NoSuchKey') throw new PlatformAuthError('not_found', 404, 'Album or media not found.');
+        throw error;
+      }
+      res.statusCode = object.status === 206 ? 206 : 200;
+      res.setHeader('Content-Type', media.content_type);
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (object.length !== undefined) res.setHeader('Content-Length', String(object.length));
+      if (object.contentRange) res.setHeader('Content-Range', object.contentRange);
+      try { await pipeline(object.body, res); }
+      catch (error) { if (res.destroyed) return; if (!res.headersSent) throw error; res.destroy(); }
+      return;
+    }
     if (albumCoverMatch || sharedAlbumCoverMatch) {
       if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
       const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
@@ -481,7 +510,16 @@ async function handleRequest(req, res, context) {
         await revokeAlbumAccountAccess(pool, actor, albumRevokeMatch[1], albumRevokeMatch[2]);
         sendJson(res, 200, { ok: true });
       } else if (sharedAlbumMediaMatch) {
-        sendJson(res, 200, await createAccountSharedAlbumMediaUrl(pool, actor, sharedAlbumMediaMatch[1], sharedAlbumMediaMatch[2], { storage, codec: url.searchParams.get('codec') || 'auto' }));
+        const codec = url.searchParams.get('codec') || 'auto';
+        if (url.searchParams.get('transport') === 'proxy') {
+          if (!storage) throw new PlatformAuthError('storage_unavailable', 503, 'Private media storage is not configured.');
+          const media = await getAccountSharedAlbumMediaObject(pool, actor, sharedAlbumMediaMatch[1], sharedAlbumMediaMatch[2], codec);
+          const ticket = issueFamilyStreamTicket(signingKey, { userId: actor.id, albumId: sharedAlbumMediaMatch[1], trackId: sharedAlbumMediaMatch[2], codec: media.codec });
+          const streamUrl = `/api/v2/shared-albums/${sharedAlbumMediaMatch[1]}/tracks/${sharedAlbumMediaMatch[2]}/stream?ticket=${ticket}`;
+          sendJson(res, 200, { trackId: sharedAlbumMediaMatch[2], codec: media.codec, contentType: media.content_type, url: streamUrl, expiresInSeconds: 900, cacheControl: 'private, no-store' });
+        } else {
+          sendJson(res, 200, await createAccountSharedAlbumMediaUrl(pool, actor, sharedAlbumMediaMatch[1], sharedAlbumMediaMatch[2], { storage, codec }));
+        }
       } else if (sharedAlbumMatch) {
         sendJson(res, 200, await getAccountSharedAlbum(pool, actor, sharedAlbumMatch[1]));
       }

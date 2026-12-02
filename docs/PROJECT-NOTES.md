@@ -48,3 +48,9 @@
 5. Спроектировать защищённый HTTPS-доступ, стабильный внешний адрес и подключение Pages/клиентов к v2; права, privacy, moderation/takedown, безопасность и эксплуатационная приёмка обязательны до публичных загрузок.
 
 Не публиковать секреты, файлы копий или персональные данные. Не считать локальный тест или ссылку на сборку готовым публичным релизом.
+
+### Family alpha transport — work in progress
+
+The experimental client now sends quarantine uploads through an authenticated same-origin API route rather than relying on a browser-accessible MinIO address. A separate same-origin audio stream uses a narrowly scoped 15-minute ticket and checks the account, grant, rights/track state on every request, including range requests; an in-flight stream and downloaded bytes cannot be recalled. Do not log ticket-bearing query strings. The features remain off in the local manager: neither HTTPS exposure nor Windows/browser acceptance is complete.
+
+For commit `431e209`, Windows package/rehearsal workflow 46841020919 passed; CI 46841020837 failed an outdated Dockerfile guard (sharp requires optional native packages). The guard was corrected. For `9073ccc`, CI 46841763981 passed unit/type/build checks but the live integration failed; its previous error annotation truncated the actual failure. CI diagnostics have been adjusted to expose the failure on the next run. Local API suite after the streaming changes: 292 pass, 7 skipped; skipped live services must still be run in CI. These results do not certify a family-ready EXE or safe Internet deployment.

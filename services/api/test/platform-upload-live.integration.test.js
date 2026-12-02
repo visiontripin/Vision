@@ -165,6 +165,11 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal(sharedHttp.data.tracks[0].id, trackId);
     assert.equal((await request(`${sharedPath}/tracks/${randomUUID()}/media`, { token: second.data.accessToken })).status, 404);
     assert.equal((await request(`${privateMediaPath}?codec=original`, { token: second.data.accessToken })).status, 400);
+    const proxyMedia = await request(`${privateMediaPath}?transport=proxy`, { token: second.data.accessToken });
+    assert.equal(proxyMedia.status, 200);
+    assert.match(proxyMedia.data.url, /^\/api\/v2\/shared-albums\//);
+    assert.equal((await fetch(base + proxyMedia.data.url + 'x')).status, 404);
+    assert.equal((await fetch(base + proxyMedia.data.url, { headers: { range: 'bytes=0-31,32-40' } })).status, 416);
     const privateMedia = await request(privateMediaPath, { token: second.data.accessToken });
     assert.equal(privateMedia.status, 200, JSON.stringify(privateMedia.data));
     assert.equal(privateMedia.data.codec, 'aac');
@@ -173,6 +178,9 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const privateAudio = Buffer.from(await privateResponse.arrayBuffer());
     const decoded = spawnSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-f', 'null', '-'], { input: privateAudio, maxBuffer: 1048576 });
     assert.equal(decoded.status, 0, decoded.stderr?.toString());
+    const proxyRange = await fetch(base + proxyMedia.data.url, { headers: { range: 'bytes=0-31' } });
+    assert.equal(proxyRange.status, 206);
+    assert.deepEqual(Buffer.from(await proxyRange.arrayBuffer()), privateAudio.subarray(0, 32));
     const privateRange = await fetch(privateMedia.data.url, { headers: { range: 'bytes=0-31' } });
     assert.equal(privateRange.status, 206);
     assert.deepEqual(Buffer.from(await privateRange.arrayBuffer()), privateAudio.subarray(0, 32));
@@ -220,12 +228,14 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const claimId = (await pool.query("INSERT INTO rights_claims (track_id, status) VALUES ($1, 'open') RETURNING id", [trackId])).rows[0].id;
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
     assert.equal((await request(privateMediaPath, { token: second.data.accessToken })).status, 404);
+    assert.equal((await fetch(base + proxyMedia.data.url)).status, 404);
     await pool.query("UPDATE rights_claims SET status='rejected' WHERE id=$1", [claimId]);
     assert.equal((await request(`${accessPath}/${listener.id}`, { method: 'DELETE', token: second.data.accessToken })).status, 404);
     assert.equal((await request(`${accessPath}/${listener.id}`, { method: 'DELETE', token })).status, 200);
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
     assert.equal((await request(privateMediaPath, { token: second.data.accessToken })).status, 404);
     assert.equal((await request(sharedPath, { token: second.data.accessToken })).status, 404);
+    assert.equal((await fetch(base + proxyMedia.data.url)).status, 404);
     assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
     // Signed S3 URLs cannot be retroactively revoked; this limitation is documented.
     assert.equal((await fetch(privateMedia.data.url, { headers: { range: 'bytes=0-31' } })).status, 206);

@@ -138,7 +138,7 @@ jobs:
           else
             status=$?
             cat "$log_file"
-            details="$(tail -n 40 "$log_file" | tr '\r\n' ' ' | cut -c1-3000)"
+            details="$(grep -A 25 -E '^not ok|^  error:|^  failureType:' "$log_file" | tail -n 35 | tr '\r\n' ' ' | cut -c1-3000)"
             details="${details//'%'/'%25'}"
             echo "::error title=Platform integration test details::${details}"
             exit "$status"
@@ -157,7 +157,7 @@ jobs:
           else
             status=$?
             cat "$log_file"
-            details="$(tail -n 40 "$log_file" | tr '\r\n' ' ' | cut -c1-3000)"
+            details="$(grep -A 25 -E '^not ok|^  error:|^  failureType:' "$log_file" | tail -n 35 | tr '\r\n' ' ' | cut -c1-3000)"
             details="${details//'%'/'%25'}"
             echo "::error title=Live upload test failed::$details"
             exit "$status"

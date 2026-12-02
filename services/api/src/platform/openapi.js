@@ -405,9 +405,13 @@ export const PLATFORM_OPENAPI = {
       get: {
         operationId: 'getAccountSharedAlbumMedia', security: [{ bearerAuth: [] }],
         description: 'Experimental, disabled by default. Rechecks the entire album and grants a short-lived URL for its processed AAC/Opus variant. Revocation does not invalidate a URL already issued; it remains usable for up to 60 seconds.',
-        parameters: [{ name: 'codec', in: 'query', schema: { type: 'string', enum: ['auto', 'aac', 'opus'], default: 'auto' } }],
+        parameters: [{ name: 'codec', in: 'query', schema: { type: 'string', enum: ['auto', 'aac', 'opus'], default: 'auto' } }, { name: 'transport', in: 'query', schema: { type: 'string', enum: ['proxy'] }, description: 'Use same-origin streaming with permission rechecked for each request.' }],
         responses: { 200: { description: 'Short-lived private media URL.', content: { 'application/json': { schema: { $ref: '#/components/schemas/TrackMediaResponse' } } } }, 400: { description: 'Invalid codec.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album or media unavailable.' }, 503: { description: 'Storage is unavailable.' } },
       },
+    },
+    '/api/v2/shared-albums/{id}/tracks/{trackId}/stream': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'trackId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: { operationId: 'streamAccountSharedAlbumTrack', description: 'Experimental, disabled by default. Stream ticket is scoped to one account and track and obtained through the authenticated media endpoint. Access and active account are rechecked per request; in-flight bytes cannot be recalled. Do not log or share the ticket.', parameters: [{ name: 'ticket', in: 'query', required: true, schema: { type: 'string' } }, { name: 'Range', in: 'header', schema: { type: 'string' }, description: 'Single byte range.' }], responses: { 200: { description: 'Full audio.' }, 206: { description: 'Requested byte range.' }, 404: { description: 'Feature disabled or ticket, grant or media unavailable.' }, 416: { description: 'Invalid or unsatisfiable range.' } } },
     },
     '/api/v2/uploads': {
       post: {

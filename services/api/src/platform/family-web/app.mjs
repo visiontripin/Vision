@@ -64,9 +64,10 @@ async function play(track) {
   const currentSelection = ++selection;
   try {
     status('Подготавливаем трек…');
-    const media = await request(`/api/v2/shared-albums/${encodeURIComponent(activeAlbum.id)}/tracks/${encodeURIComponent(track.id)}/media`);
+    const media = await request(`/api/v2/shared-albums/${encodeURIComponent(activeAlbum.id)}/tracks/${encodeURIComponent(track.id)}/media?transport=proxy`);
     if (currentSelection !== selection) return;
-    const url = new URL(media.url);
+    const url = new URL(media.url, location.origin);
+    if (url.origin !== location.origin) throw new Error('Небезопасный адрес аудио.');
     if (!secureUrl(url) || url.username || url.password || (location.protocol === 'https:' && url.protocol !== 'https:')) throw new Error('Небезопасный адрес аудио.');
     const audio = $('audio');
     audio.src = url.href;

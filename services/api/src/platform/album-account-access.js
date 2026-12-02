@@ -97,6 +97,17 @@ export async function createAccountSharedAlbumMediaUrl(pool, actor, albumId, tra
   if (!validId(albumId) || !validId(trackId)) throw notFound();
   if (!['auto', 'aac', 'opus'].includes(codec)) throw invalid('codec must be auto, aac or opus.');
   if (!storage) throw new PlatformAuthError('storage_unavailable', 503, 'Private media storage is not configured.');
+  const media = await getAccountSharedAlbumMediaObject(pool, actor, albumId, trackId, codec);
+  const expiresInSeconds = 60;
+  const url = await storage.createDownloadUrl({ key: media.object_key, contentType: media.content_type, expiresInSeconds });
+  return { trackId, codec: media.codec, contentType: media.content_type, url, expiresInSeconds, cacheControl: 'private, no-store' };
+}
+
+/** @param {import('pg').Pool} pool @param {{id: string}|null} actor @param {unknown} albumId @param {unknown} trackId @param {string} [codec] */
+export async function getAccountSharedAlbumMediaObject(pool, actor, albumId, trackId, codec = 'auto') {
+  requireActor(actor);
+  if (!validId(albumId) || !validId(trackId)) throw notFound();
+  if (!['auto', 'aac', 'opus'].includes(codec)) throw invalid('codec must be auto, aac or opus.');
   const result = await pool.query(`WITH shared AS (${SHARED_ALBUM_QUERY})
     SELECT m.object_key, m.content_type, tv.codec
     FROM shared s JOIN album_draft_tracks dt ON dt.album_id = s.id AND dt.track_id = $3
@@ -106,8 +117,5 @@ export async function createAccountSharedAlbumMediaUrl(pool, actor, albumId, tra
       AND ($4 = 'auto' OR tv.codec = $4)
     ORDER BY CASE tv.codec WHEN 'aac' THEN 0 ELSE 1 END, m.created_at DESC, m.id DESC LIMIT 1`, [albumId, actor.id, trackId, codec]);
   if (!result.rows.length) throw notFound();
-  const media = result.rows[0];
-  const expiresInSeconds = 60;
-  const url = await storage.createDownloadUrl({ key: media.object_key, contentType: media.content_type, expiresInSeconds });
-  return { trackId, codec: media.codec, contentType: media.content_type, url, expiresInSeconds, cacheControl: 'private, no-store' };
+  return result.rows[0];
 }
