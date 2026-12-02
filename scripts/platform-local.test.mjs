@@ -156,3 +156,14 @@ test('experimental tunnel requires confirmation, matching origin and an empty Ta
   assert.doesNotMatch(manager, /ArgumentList\.Add\("--bg/);
   assert.doesNotMatch(manager, /ArgumentList\.Add\("reset"\)/);
 });
+
+test('tunnel diagnostics distinguish process, route and HTTPS and keep approval links out of logs', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /HasExpectedFunnel\(serve, origin\)/);
+  assert.match(manager, /готовность туннеля не подтверждена/);
+  assert.match(manager, /SafeApprovalUrl/);
+  assert.match(manager, /uri\.Host == "login\.tailscale\.com"/);
+  assert.match(manager, /OutputDataReceived \+= \(_, e\) => CaptureTunnelNotice\(e\.Data\)/);
+  assert.match(manager, /Никому не отправляйте ссылку или коды/);
+  assert.doesNotMatch(manager, /Write\(line\)|Audit\(approvalUrl\)/);
+});

@@ -34,6 +34,12 @@ internal static class Program
                 TailscaleDiscovery.IsEmptyServeConfig("{\"TCP\":{\"443\":{\"HTTPS\":true}}}") ||
                 TailscaleDiscovery.IsEmptyServeConfig("{\"Foreground\":{\"other\":{}}}") ||
                 TailscaleDiscovery.IsEmptyServeConfig("not json") ||
+                !TailscaleDiscovery.HasExpectedFunnel("{\"Foreground\":{\"session\":{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"family.example.ts.net:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:4402\"}}}},\"AllowFunnel\":{\"family.example.ts.net:443\":true}}}}", "https://family.example.ts.net") ||
+                TailscaleDiscovery.HasExpectedFunnel("{}", "https://family.example.ts.net") ||
+                TailscaleDiscovery.SafeApprovalUrl("https://evil.example/test") != null ||
+                TailscaleDiscovery.SafeApprovalUrl("https://login.tailscale.com.evil.example/") != null ||
+                TailscaleDiscovery.SafeApprovalUrl("https://user@login.tailscale.com/") != null ||
+                TailscaleDiscovery.SafeApprovalUrl("https://login.tailscale.com/f/funnel") == null ||
                 !PortDiagnostics.RelevantPorts(new[] { 9001, 1234, 4402 }, false).SequenceEqual(new[] { 9001 }) ||
                 !PortDiagnostics.RelevantPorts(new[] { 9001, 4402 }, true).SequenceEqual(new[] { 9001, 4402 })) return 1;
             try
@@ -70,6 +76,46 @@ internal static class TailscaleDiscovery
                 (doc.RootElement.ValueKind == JsonValueKind.Object && !doc.RootElement.EnumerateObject().Any());
         }
         catch (JsonException) { return false; }
+    }
+    // Inspect only the expected host, port, route and target, including a
+    // foreground session; existence is not proof of public connectivity.
+    public static bool HasExpectedFunnel(string status, string? origin)
+    {
+        if (!IsValidOrigin(origin)) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(status);
+            string hostPort = new Uri(origin!).Host + ":443";
+            bool Match(JsonElement config)
+            {
+                if (config.ValueKind != JsonValueKind.Object ||
+                    !config.TryGetProperty("TCP", out var tcp) || tcp.ValueKind != JsonValueKind.Object ||
+                    !tcp.TryGetProperty("443", out var port) || port.ValueKind != JsonValueKind.Object ||
+                    !port.TryGetProperty("HTTPS", out var https) || https.ValueKind != JsonValueKind.True ||
+                    !config.TryGetProperty("AllowFunnel", out var funnel) || funnel.ValueKind != JsonValueKind.Object ||
+                    !funnel.TryGetProperty(hostPort, out var allow) || allow.ValueKind != JsonValueKind.True ||
+                    !config.TryGetProperty("Web", out var web) || web.ValueKind != JsonValueKind.Object ||
+                    !web.TryGetProperty(hostPort, out var host) || host.ValueKind != JsonValueKind.Object ||
+                    !host.TryGetProperty("Handlers", out var handlers) || handlers.ValueKind != JsonValueKind.Object ||
+                    !handlers.TryGetProperty("/", out var handler) || handler.ValueKind != JsonValueKind.Object ||
+                    !handler.TryGetProperty("Proxy", out var proxy) || proxy.ValueKind != JsonValueKind.String) return false;
+                return (proxy.GetString() ?? "").TrimEnd('/') == "http://127.0.0.1:4402";
+            }
+            var root = doc.RootElement;
+            if (Match(root)) return true;
+            return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("Foreground", out var foreground) &&
+                foreground.ValueKind == JsonValueKind.Object && foreground.EnumerateObject().Any(session => Match(session.Value));
+        }
+        catch (JsonException) { return false; }
+    }
+    // The CLI may print a one-use approval link. It is sensitive: show only an
+    // explicit button for official domains, and never print/store the URL.
+    public static string? SafeApprovalUrl(string? text)
+    {
+        if (String.IsNullOrEmpty(text) || text.Length > 2048) return null;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !uri.IsDefaultPort ||
+            uri.UserInfo != "" || !(uri.Host == "login.tailscale.com" || uri.Host == "tailscale.com" || uri.Host == "www.tailscale.com")) return null;
+        return uri.AbsoluteUri;
     }
     public static string? OriginFromStatus(string status)
     {
@@ -108,6 +154,8 @@ internal sealed class ManagerForm : Form
     private readonly FlowLayoutPanel buttons = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(8) };
     private bool busy;
     private Process? familyTunnel;
+    private readonly object approvalLock = new();
+    private string? approvalUrl;
 
     public ManagerForm(string root)
     {
@@ -122,6 +170,8 @@ internal sealed class ManagerForm : Form
         AddButton("Проверить HTTPS", async () => await CheckFamilyHttps());
         AddButton("Включить доступ извне", async () => await StartFamilyTunnel());
         AddButton("Выключить доступ извне", () => { StopFamilyTunnel(); return Task.CompletedTask; });
+        AddButton("Статус туннеля", async () => await CheckTunnelStatus());
+        AddButton("Подтверждение Tailscale", () => { OpenTunnelApproval(); return Task.CompletedTask; });
         AddButton("Скачать Tailscale", () => { OpenTailscaleDownload(); return Task.CompletedTask; });
         AddButton("Узнать адрес без домена", async () => await DiscoverTailscaleAddress());
         AddButton("Создать код регистрации", async () => await CreateInvitation());
@@ -386,7 +436,7 @@ internal sealed class ManagerForm : Form
     // Tailscale configuration created by another application.
     private async Task StartFamilyTunnel()
     {
-        if (familyTunnel != null && !familyTunnel.HasExited) { Write("Туннель уже запущен в этом окне."); return; }
+        if (familyTunnel != null && !familyTunnel.HasExited) { Write("Процесс Tailscale уже запущен, но готовность туннеля не подтверждена. Нажмите «Статус туннеля»."); return; }
         string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe");
         if (!File.Exists(exe)) { Write("Сначала установите Tailscale и войдите в аккаунт."); return; }
         using var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "apps", "web", "family-backend.json")));
@@ -427,9 +477,13 @@ internal sealed class ManagerForm : Form
         { Write("Настройки Tailscale изменились во время подтверждения. Туннель не включён."); return; }
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         info.ArgumentList.Add("funnel"); info.ArgumentList.Add("--https=443"); info.ArgumentList.Add("http://127.0.0.1:4402");
-        var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить туннель.");
+        lock (approvalLock) approvalUrl = null;
+        var process = new Process { StartInfo = info };
+        process.OutputDataReceived += (_, e) => CaptureTunnelNotice(e.Data);
+        process.ErrorDataReceived += (_, e) => CaptureTunnelNotice(e.Data);
+        if (!process.Start()) { process.Dispose(); throw new InvalidOperationException("Не удалось запустить туннель."); }
         familyTunnel = process;
-        // Drain output without persisting URLs, device details or tokens.
+        // Only a validated approval link is retained temporarily; raw output is discarded.
         process.BeginOutputReadLine(); process.BeginErrorReadLine();
         await Task.Delay(2500);
         if (process.HasExited)
@@ -451,10 +505,48 @@ internal sealed class ManagerForm : Form
             Write("Процесс туннеля остановлен. Проверьте статус Tailscale и внешнюю доступность: закрытие канала не проверено автоматически.");
             Audit("family_tunnel_stopped");
             process.Dispose(); familyTunnel = null;
+            lock (approvalLock) approvalUrl = null;
             return true;
         }
         catch (InvalidOperationException) { Write("Не удалось подтвердить остановку туннеля. Проверьте Tailscale."); return false; }
         catch (System.ComponentModel.Win32Exception) { Write("Не удалось остановить туннель. Проверьте статус в Tailscale."); return false; }
+    }
+    private void CaptureTunnelNotice(string? line)
+    {
+        if (String.IsNullOrEmpty(line) || line.Length > 4096) return;
+        foreach (Match match in Regex.Matches(line, @"https://[^\s<>""']+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)))
+        {
+            string? url = TailscaleDiscovery.SafeApprovalUrl(match.Value.TrimEnd('.', ',', ')', ';'));
+            if (url == null) continue;
+            bool isNew;
+            lock (approvalLock) { isNew = approvalUrl != url; approvalUrl = url; }
+            if (isNew) Write("Tailscale может требовать подтверждение в браузере. Нажмите «Подтверждение Tailscale». Ссылку никому не отправляйте.");
+        }
+    }
+    private void OpenTunnelApproval()
+    {
+        string? url;
+        lock (approvalLock) url = TailscaleDiscovery.SafeApprovalUrl(approvalUrl);
+        if (url == null) { Write("Ссылка подтверждения от Tailscale пока не получена. Нажмите «Статус туннеля»."); return; }
+        var confirm = MessageBox.Show(this, "Откроется официальный сайт Tailscale для подтверждения. Никому не отправляйте ссылку или коды. Продолжить?", "Подтверждение Tailscale", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm == DialogResult.Yes) { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); Audit("tailscale_approval_opened"); }
+    }
+    private async Task CheckTunnelStatus()
+    {
+        string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe");
+        if (!File.Exists(exe)) { Write("Tailscale не найден."); return; }
+        using var config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "apps", "web", "family-backend.json")));
+        string? origin = config.RootElement.GetProperty("apiOrigin").GetString();
+        string? serve = await ReadTailscaleStatus(exe, "serve", "status", "--json");
+        if (serve == null) { Write("Не удалось получить статус Tailscale. Проверьте, запущено ли приложение."); return; }
+        if (TailscaleDiscovery.HasExpectedFunnel(serve, origin))
+            Write("Tailscale сообщает, что маршрут Funnel настроен. Это ещё не проверка внешнего HTTPS или Pages.");
+        else
+        {
+            bool hasApproval; lock (approvalLock) hasApproval = approvalUrl != null;
+            Write(hasApproval ? "Маршрут ещё не подтверждён. Нажмите «Подтверждение Tailscale» и завершите действие в браузере." : "Маршрут Funnel ещё не обнаружен. Проверьте права Funnel/HTTPS в Tailscale или дождитесь завершения настройки.");
+        }
+        Audit("family_tunnel_status_checked");
     }
     private async Task CheckFamilyHttps()
     {
@@ -482,7 +574,18 @@ internal sealed class ManagerForm : Form
                 ? "HTTPS и CORS отвечают с этого ПК. Это не доказывает доступ извне: отдельно проверьте с iPhone через мобильную сеть."
                 : $"HTTPS ответил HTTP {(int)response.StatusCode}, но проверка для Pages не прошла. Сайт ещё не подключён.");
         }
-        catch (HttpRequestException) { Audit("pages_https_unavailable"); Write("HTTPS не подключён или сертификат недоступен. Локальный шлюз может работать, даже когда внешнего туннеля ещё нет."); }
+        catch (HttpRequestException error)
+        {
+            Audit("pages_https_unavailable");
+            string reason = error.HttpRequestError switch
+            {
+                HttpRequestError.NameResolutionError => "Не удалось найти HTTPS-адрес.",
+                HttpRequestError.ConnectionError => "Соединение с HTTPS-сервером не установлено.",
+                HttpRequestError.SecureConnectionError => "Не удалось проверить защищённое соединение или сертификат.",
+                _ => "HTTPS-проверка не завершилась."
+            };
+            Write(reason + " Нажмите «Статус туннеля»: запущенный процесс не всегда означает готовый туннель.");
+        }
         catch (TaskCanceledException) { Audit("pages_https_timeout"); Write("HTTPS не ответил за 12 секунд. Проверьте, включён ли сервер; внешний туннель может быть не настроен."); }
         catch (JsonException) { Write("Настройки адреса Pages повреждены. Распакуйте архив полностью."); }
         catch (KeyNotFoundException) { Write("В настройках нет адреса Pages. Распакуйте архив полностью."); }
