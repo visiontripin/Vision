@@ -130,3 +130,16 @@ test('failed Windows startup gives non-destructive port-conflict guidance', () =
   assert.match(manager, /Docker volumes не удаляйте/);
   assert.doesNotMatch(manager, /docker.*(?:kill|prune)/i);
 });
+
+test('manager HTTPS probe is read-only, uses pinned DNS origin and does not follow redirects', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  const workflow = readFileSync(path.join(ROOT, '.github/workflows/platform-manager.yml'), 'utf8');
+  assert.match(manager, /CheckFamilyHttps/);
+  assert.match(manager, /family-backend\.json/);
+  assert.match(manager, /TailscaleDiscovery\.IsValidOrigin\(origin\)/);
+  assert.match(manager, /AllowAutoRedirect = false, UseCookies = false/);
+  assert.match(manager, /HttpMethod\.Options/);
+  assert.match(manager, /не доказывает доступ извне/);
+  assert.match(workflow, /Copy-Item apps\/web\/family-backend\.json release\/apps\/web\//);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:funnel|serve|up|set)"\)/);
+});

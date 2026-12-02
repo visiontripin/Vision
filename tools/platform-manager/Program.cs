@@ -20,11 +20,15 @@ internal static class Program
                 !File.Exists(Path.Combine(root, "scripts", "platform-local-rehearsal.mjs")) ||
                 !File.Exists(Path.Combine(root, "dockerignore.template")) ||
                 !File.Exists(Path.Combine(root, "compose.platform.local.yml")) ||
+                !File.Exists(Path.Combine(root, "apps", "web", "family-backend.json")) ||
                 !File.Exists(Path.Combine(root, "services", "api", "src", "platform", "start.js"))) return 1;
             if (TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != "https://family.example.ts.net" ||
                 TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Stopped\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != null ||
                 TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"evil.ts.net.example.com.\"}}") != null ||
                 TailscaleDiscovery.OriginFromStatus("not json") != null ||
+                !TailscaleDiscovery.IsValidOrigin("https://family.example.ts.net") ||
+                TailscaleDiscovery.IsValidOrigin("http://family.example.ts.net") ||
+                TailscaleDiscovery.IsValidOrigin("https://family.example.ts.net/path") ||
                 !PortDiagnostics.RelevantPorts(new[] { 9001, 1234, 4402 }, false).SequenceEqual(new[] { 9001 }) ||
                 !PortDiagnostics.RelevantPorts(new[] { 9001, 4402 }, true).SequenceEqual(new[] { 9001, 4402 })) return 1;
             try
@@ -45,6 +49,13 @@ internal static class Program
 // install anything, change policy, or verify that an HTTPS endpoint is live.
 internal static class TailscaleDiscovery
 {
+    public static bool IsValidOrigin(string? origin)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !uri.IsDefaultPort ||
+            uri.UserInfo != "" || uri.AbsolutePath != "/" || uri.Query != "" || uri.Fragment != "" ||
+            uri.GetLeftPart(UriPartial.Authority) != origin) return false;
+        return uri.Host.Length <= 253 && Regex.IsMatch(uri.Host, @"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}ts\.net$", RegexOptions.CultureInvariant);
+    }
     public static string? OriginFromStatus(string status)
     {
         try
@@ -92,6 +103,7 @@ internal sealed class ManagerForm : Form
         AddButton("Запустить семейный режим", async () => await StartStack(true));
         AddButton("Подготовить подключение Pages", async () => await StartStack(true, pages: true));
         AddButton("Проверить шлюз Pages", async () => await CheckPagesGateway());
+        AddButton("Проверить HTTPS", async () => await CheckFamilyHttps());
         AddButton("Скачать Tailscale", () => { OpenTailscaleDownload(); return Task.CompletedTask; });
         AddButton("Узнать адрес без домена", async () => await DiscoverTailscaleAddress());
         AddButton("Создать код регистрации", async () => await CreateInvitation());
@@ -335,6 +347,38 @@ internal sealed class ManagerForm : Form
         dialog.AcceptButton = close;
         dialog.ShowDialog(this);
         Write("Адрес определён; туннель не включён. Значение не записано в журнал.");
+    }
+    private async Task CheckFamilyHttps()
+    {
+        try
+        {
+            string configPath = Path.Combine(root, "apps", "web", "family-backend.json");
+            if (!File.Exists(configPath)) { Write("Нет настроек адреса Pages. Распакуйте архив полностью."); return; }
+            using var config = JsonDocument.Parse(await File.ReadAllTextAsync(configPath));
+            string? origin = config.RootElement.GetProperty("apiOrigin").GetString();
+            if (!TailscaleDiscovery.IsValidOrigin(origin)) { Write("Адрес HTTPS в пакете не прошёл проверку. Никаких запросов не отправлено."); return; }
+            using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
+            using var request = new HttpRequestMessage(HttpMethod.Options, origin + "/api/v2/auth/login");
+            request.Headers.TryAddWithoutValidation("Origin", "https://visiontripin.github.io");
+            request.Headers.TryAddWithoutValidation("Access-Control-Request-Method", "POST");
+            request.Headers.TryAddWithoutValidation("Access-Control-Request-Headers", "content-type");
+            using var response = await client.SendAsync(request);
+            bool originAllowed = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) && values.SingleOrDefault() == "https://visiontripin.github.io";
+            bool methodsAllowed = response.Headers.TryGetValues("Access-Control-Allow-Methods", out var methods) && methods.SelectMany(v => v.Split(',')).Any(v => v.Trim().Equals("POST", StringComparison.OrdinalIgnoreCase));
+            bool headersAllowed = response.Headers.TryGetValues("Access-Control-Allow-Headers", out var headers) && headers.SelectMany(v => v.Split(',')).Any(v => v.Trim().Equals("content-type", StringComparison.OrdinalIgnoreCase));
+            bool credentials = response.Headers.TryGetValues("Access-Control-Allow-Credentials", out var credentialValues) && credentialValues.Any(v => v.Equals("true", StringComparison.OrdinalIgnoreCase));
+            bool ok = (int)response.StatusCode == 204 && originAllowed && methodsAllowed && headersAllowed && !credentials;
+            Audit("pages_https_check", (int)response.StatusCode);
+            Write(ok
+                ? "HTTPS и CORS отвечают с этого ПК. Это не доказывает доступ извне: отдельно проверьте с iPhone через мобильную сеть."
+                : $"HTTPS ответил HTTP {(int)response.StatusCode}, но проверка для Pages не прошла. Сайт ещё не подключён.");
+        }
+        catch (HttpRequestException) { Audit("pages_https_unavailable"); Write("HTTPS не подключён или сертификат недоступен. Локальный шлюз может работать, даже когда внешнего туннеля ещё нет."); }
+        catch (TaskCanceledException) { Audit("pages_https_timeout"); Write("HTTPS не ответил за 12 секунд. Проверьте, включён ли сервер; внешний туннель может быть не настроен."); }
+        catch (JsonException) { Write("Настройки адреса Pages повреждены. Распакуйте архив полностью."); }
+        catch (KeyNotFoundException) { Write("В настройках нет адреса Pages. Распакуйте архив полностью."); }
+        catch (InvalidOperationException) { Write("Настройки адреса Pages повреждены. Распакуйте архив полностью."); }
     }
     private async Task CheckPagesGateway()
     {
