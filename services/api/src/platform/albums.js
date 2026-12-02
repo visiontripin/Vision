@@ -75,3 +75,41 @@ export async function createPrivateAlbumDraft(pool, actor, input) {
     client.release();
   }
 }
+
+/** Owner-scoped internal read; track state is current, not a publication guarantee.
+ * @param {import('pg').Pool} pool
+ * @param {{id: string}|null} actor
+ * @param {unknown} albumId
+ */
+export async function getPrivateAlbumDraft(pool, actor, albumId) {
+  validateDraftAccess(actor, albumId);
+  const result = await pool.query(`SELECT d.id, d.title, d.artist_display, d.created_at, d.updated_at,
+    COALESCE(json_agg(json_build_object('id', t.id, 'position', dt.position,
+      'status', t.status, 'visibility', t.visibility) ORDER BY dt.position)
+      FILTER (WHERE t.id IS NOT NULL), '[]'::json) AS tracks
+    FROM album_drafts d
+    LEFT JOIN album_draft_tracks dt ON dt.album_id = d.id AND dt.owner_id = d.owner_id
+    LEFT JOIN tracks t ON t.id = dt.track_id AND t.owner_id = dt.owner_id
+    WHERE d.id = $1 AND d.owner_id = $2
+    GROUP BY d.id`, [albumId, actor.id]);
+  if (!result.rows.length) throw new PlatformAuthError('not_found', 404, 'Album draft not found.');
+  const row = result.rows[0];
+  return { id: row.id, title: row.title, artistDisplay: row.artist_display, createdAt: row.created_at, updatedAt: row.updated_at, visibility: 'private', tracks: row.tracks };
+}
+
+/** Delete only the draft and its associations, never its underlying tracks or media.
+ * @param {import('pg').Pool} pool
+ * @param {{id: string}|null} actor
+ * @param {unknown} albumId
+ */
+export async function deletePrivateAlbumDraft(pool, actor, albumId) {
+  validateDraftAccess(actor, albumId);
+  const result = await pool.query('DELETE FROM album_drafts WHERE id = $1 AND owner_id = $2 RETURNING id', [albumId, actor.id]);
+  if (!result.rowCount) throw new PlatformAuthError('not_found', 404, 'Album draft not found.');
+}
+
+/** @param {{id: string}|null} actor @param {unknown} albumId */
+function validateDraftAccess(actor, albumId) {
+  if (!actor || typeof actor.id !== 'string' || !UUID.test(actor.id)) throw new PlatformAuthError('invalid_access_token', 401, 'Authentication required.');
+  if (typeof albumId !== 'string' || !UUID.test(albumId)) throw invalid('Invalid album identifier.');
+}

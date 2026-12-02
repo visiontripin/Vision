@@ -27,3 +27,17 @@ test('rejects duplicates, public tracks, malformed fields and oversized albums',
     assert.throws(() => validateAlbumDraft(actor, invalid), error => error.code === 'invalid_input' && error.status === 400);
   }
 });
+
+test('internal draft reads and deletes validate access before touching the database', async () => {
+  const { getPrivateAlbumDraft, deletePrivateAlbumDraft } = await import('../src/platform/albums.js');
+  let calls = 0;
+  const pool = { query: async () => { calls++; return { rows: [], rowCount: 0 }; } };
+  for (const operation of [getPrivateAlbumDraft, deletePrivateAlbumDraft]) {
+    const before = calls;
+    await assert.rejects(operation(pool, null, randomUUID()), error => error.code === 'invalid_access_token');
+    await assert.rejects(operation(pool, actor, 'bad-id'), error => error.code === 'invalid_input');
+    assert.equal(calls, before);
+    await assert.rejects(operation(pool, actor, randomUUID()), error => error.code === 'not_found');
+  }
+  assert.equal(calls, 2);
+});
