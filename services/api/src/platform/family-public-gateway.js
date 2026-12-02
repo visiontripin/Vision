@@ -1,21 +1,12 @@
 // @ts-check
-// Experimental allowlist gateway for a future externally authenticated HTTPS
-// tunnel. This module alone does not enable any tunnel or publish a port.
+// Family listener gateway: uploads and native media decoders are never exposed
+// through this boundary. Owner administration remains local-only.
 import { createServer, request as httpRequest } from 'node:http';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const route = (pattern, methods, maxBody = 0) => ({ pattern: new RegExp(`^${pattern}$`, 'i'), methods, maxBody });
 const routes = [
   route('/api/v2/auth/(?:register-invited|login|logout)', ['POST'], 16384),
-  route('/api/v2/me/artist', ['POST'], 16384),
-  route('/api/v2/uploads', ['POST'], 16384),
-  route(`/api/v2/uploads/${ID}/content`, ['PUT'], 200 * 1024 * 1024),
-  route(`/api/v2/uploads/${ID}/complete`, ['POST'], 0),
-  route('/api/v2/album-drafts', ['GET', 'POST'], 16384),
-  route(`/api/v2/album-drafts/${ID}`, ['GET', 'DELETE']),
-  route(`/api/v2/album-drafts/${ID}/cover`, ['GET', 'PUT'], 8 * 1024 * 1024),
-  route(`/api/v2/album-drafts/${ID}/access`, ['POST', 'DELETE'], 16384),
-  route(`/api/v2/album-drafts/${ID}/access/${ID}`, ['DELETE']),
   route('/api/v2/shared-albums', ['GET']),
   route(`/api/v2/shared-albums/${ID}`, ['GET']),
   route(`/api/v2/shared-albums/${ID}/cover`, ['GET']),

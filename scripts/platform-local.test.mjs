@@ -107,7 +107,7 @@ test('Windows manager prepares and checks Pages only through a loopback gateway'
   assert.match(manager, /http:\/\/127\.0\.0\.1:4402\/api\/v2\/auth\/login/);
   assert.match(manager, /https:\/\/visiontripin\.github\.io/);
   assert.match(manager, /не создаёт HTTPS-туннель/);
-  assert.doesNotMatch(manager, /tailscale funnel|cloudflared tunnel/i);
+  assert.doesNotMatch(manager, /cloudflared tunnel/i);
 });
 
 test('Tailscale address preparation is read-only and does not open a tunnel', () => {
@@ -118,7 +118,7 @@ test('Tailscale address preparation is read-only and does not open a tunnel', ()
   assert.match(manager, /TailscaleDiscovery\.OriginFromStatus/);
   assert.match(manager, /BackendState/);
   assert.match(manager, /ts\\\.net/);
-  assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:funnel|serve|up|set)"\)/);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:reset|up|set)"\)/);
 });
 
 test('failed Windows startup gives non-destructive port-conflict guidance', () => {
@@ -129,4 +129,41 @@ test('failed Windows startup gives non-destructive port-conflict guidance', () =
   assert.match(manager, /не определяет владельца порта/);
   assert.match(manager, /Docker volumes не удаляйте/);
   assert.doesNotMatch(manager, /docker.*(?:kill|prune)/i);
+});
+
+test('manager HTTPS probe is read-only, uses pinned DNS origin and does not follow redirects', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  const workflow = readFileSync(path.join(ROOT, '.github/workflows/platform-manager.yml'), 'utf8');
+  assert.match(manager, /CheckFamilyHttps/);
+  assert.match(manager, /family-backend\.json/);
+  assert.match(manager, /TailscaleDiscovery\.IsValidOrigin\(origin\)/);
+  assert.match(manager, /AllowAutoRedirect = false, UseCookies = false/);
+  assert.match(manager, /HttpMethod\.Options/);
+  assert.match(manager, /не доказывает доступ извне/);
+  assert.match(workflow, /Copy-Item apps\/web\/family-backend\.json release\/apps\/web\//);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:reset|up|set)"\)/);
+});
+
+
+test('experimental tunnel requires confirmation, matching origin and an empty Tailscale config', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /IsEmptyServeConfig\(serve\)/);
+  assert.match(manager, /OriginFromStatus\(status\) != expected/);
+  assert.match(manager, /MessageBoxButtons.YesNo/);
+  assert.match(manager, /info\.ArgumentList\.Add\("funnel"\)/);
+  assert.match(manager, /info\.ArgumentList\.Add\("--https=443"\)/);
+  assert.match(manager, /info\.ArgumentList\.Add\("http:\/\/127\.0\.0\.1:4402"\)/);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("--bg/);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("reset"\)/);
+});
+
+test('tunnel diagnostics distinguish process, route and HTTPS and keep approval links out of logs', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /HasExpectedFunnel\(serve, origin\)/);
+  assert.match(manager, /готовность туннеля не подтверждена/);
+  assert.match(manager, /SafeApprovalUrl/);
+  assert.match(manager, /uri\.Host == "login\.tailscale\.com"/);
+  assert.match(manager, /OutputDataReceived \+= \(_, e\) => CaptureTunnelNotice\(e\.Data\)/);
+  assert.match(manager, /Никому не отправляйте ссылку или коды/);
+  assert.doesNotMatch(manager, /Write\(line\)|Audit\(approvalUrl\)/);
 });

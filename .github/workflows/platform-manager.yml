@@ -32,11 +32,12 @@ jobs:
       - name: Assemble local test stack
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force release/runtime, release/scripts, release/services/api/src | Out-Null
+          New-Item -ItemType Directory -Force release/runtime, release/scripts, release/services/api/src, release/apps/web | Out-Null
           Copy-Item (Get-Command node).Source release/runtime/node.exe
           Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs, scripts/platform-local-rehearsal.mjs, scripts/platform-rehearsal-audio.mjs release/scripts/
           Copy-Item -Recurse services/api/src/* release/services/api/src/
           Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml release/
+          Copy-Item apps/web/family-backend.json release/apps/web/
           Copy-Item .dockerignore release/dockerignore.template
           Copy-Item tools/platform-manager/README.txt release/README.txt
       - name: Smoke test packaged Windows executable
