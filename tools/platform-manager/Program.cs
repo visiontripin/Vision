@@ -44,8 +44,11 @@ internal sealed class ManagerForm : Form
         this.root = root;
         Text = "Vision v2 — локальный тестовый сервер";
         Width = 940; Height = 680; MinimumSize = new Size(680, 480);
-        var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Только локальная техническая проверка v2. Не готовый публичный сервис.\nНужен запущенный Docker Desktop (Linux containers). Регистрация и загрузки отключены." };
-        AddButton("Запустить", async () => await StartStack());
+        var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Технический и экспериментальный семейный режимы — только на этом ПК. Не готовый интернет-сервис.\nНужен запущенный Docker Desktop (Linux containers). Открытая регистрация отключена." };
+        AddButton("Запустить технический режим", async () => await StartStack(false));
+        AddButton("Запустить семейный режим", async () => await StartStack(true));
+        AddButton("Создать код регистрации", async () => await CreateInvitation());
+        AddButton("Открыть Vision на этом ПК", () => { OpenLocalFamily(); return Task.CompletedTask; });
         AddButton("Статус", async () => await RunCommand("status"));
         AddButton("Проверить API", async () => await CheckHealth());
         AddButton("Резервная копия", async () => await Backup());
@@ -74,8 +77,17 @@ internal sealed class ManagerForm : Form
         if (InvokeRequired) { BeginInvoke((Action)(() => Write(message))); return; }
         output.AppendText(message + Environment.NewLine);
     }
-    private async Task StartStack()
+    private async Task StartStack(bool family)
     {
+        if (family)
+        {
+            var confirm = MessageBox.Show(this,
+                "Экспериментальный семейный режим включит загрузки и регистрацию только по одноразовому коду на этом компьютере. " +
+                "Для обновления базы нужна заранее проверенная резервная копия. Интернет-доступ и HTTPS не настроены. " +
+                "Не открывайте порты на роутере или в брандмауэре. Продолжить?",
+                "Локальный семейный режим", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes) return;
+        }
         string ignoreFile = Path.Combine(root, ".dockerignore");
         string ignoreTemplate = Path.Combine(root, "dockerignore.template");
         if (!File.Exists(ignoreFile))
@@ -90,7 +102,44 @@ internal sealed class ManagerForm : Form
             if (!await RunCommand("init")) return;
         }
         Write("Запуск сервисов. Первый запуск может занять несколько минут...");
-        if (await RunCommand("up")) await CheckHealth();
+        if (await RunCommand(family ? "up-family" : "up")) await CheckHealth();
+    }
+    private void OpenLocalFamily()
+    {
+        Process.Start(new ProcessStartInfo("http://127.0.0.1:4400/family") { UseShellExecute = true });
+        Write("Открыта локальная страница Vision. Если она недоступна, запустите семейный режим.");
+    }
+    private async Task CreateInvitation()
+    {
+        var confirm = MessageBox.Show(this,
+            "Будет создан одноразовый код на 72 часа с квотой 20 ГиБ и 200 загрузок в месяц. " +
+            "Он позволяет одному человеку самостоятельно создать аккаунт, но не даёт доступ к альбому. " +
+            "Передайте код только доверенному человеку по защищённому каналу. Продолжить?",
+            "Код регистрации", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm != DialogResult.Yes) return;
+        string node = Path.Combine(root, "runtime", "node.exe");
+        string script = Path.Combine(root, "scripts", "platform-local.mjs");
+        var info = new ProcessStartInfo(node) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        info.ArgumentList.Add(script); info.ArgumentList.Add("family-invite");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось создать код.");
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        string code = (await outputTask).Trim();
+        await errorTask; // Never copy stderr or secret stdout into the visible log.
+        if (process.ExitCode != 0 || !System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Za-z0-9_-]{43}$"))
+        {
+            Write("Не удалось создать код. Запустите семейный режим и проверьте состояние API.");
+            return;
+        }
+        using var dialog = new Form { Text = "Одноразовый код регистрации", StartPosition = FormStartPosition.CenterParent, Width = 590, Height = 230, MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog };
+        var explanation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Код показывается только сейчас. Не отправляйте его в общий чат.\nДействует 72 часа и позволяет создать один аккаунт." };
+        var value = new TextBox { Dock = DockStyle.Top, ReadOnly = true, Text = code, Margin = new Padding(12), Font = new Font("Consolas", 12) };
+        var close = new Button { Text = "Закрыть", Dock = DockStyle.Bottom, Height = 38, DialogResult = DialogResult.OK };
+        dialog.Controls.Add(close); dialog.Controls.Add(value); dialog.Controls.Add(explanation);
+        dialog.AcceptButton = close;
+        dialog.ShowDialog(this);
+        Write("Одноразовый код регистрации создан; его значение не записано в журнал.");
     }
     private async Task Backup()
     {

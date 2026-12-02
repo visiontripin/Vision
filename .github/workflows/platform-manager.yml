@@ -8,6 +8,7 @@ on:
       - '.github/workflows/platform-manager.yml'
       - 'scripts/platform-local*.mjs'
       - 'scripts/platform-rehearsal-*.mjs'
+      - 'scripts/platform-family-local-smoke.mjs'
       - 'services/api/src/platform/**'
       - 'compose.platform.local.yml'
       - 'Dockerfile.platform'
@@ -100,6 +101,15 @@ jobs:
             cat "$log"
             exit 1
           fi
+      - name: Exercise experimental family mode on isolated loopback stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/platform-local.mjs up-family
+          node scripts/platform-family-local-smoke.mjs
+          node scripts/platform-local.mjs backup "$RUNNER_TEMP/family-backup"
+          # Backup restarts the same configured containers, not the default-mode image.
+          curl --fail http://127.0.0.1:4400/family >/dev/null
       - name: Clean up CI original project
         if: always()
         shell: bash

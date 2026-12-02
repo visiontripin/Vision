@@ -59,9 +59,10 @@ function composePrefix() {
   return ['compose', '--env-file', ENV_FILE, '-f', COMPOSE_FILE];
 }
 
-function runCompose(prefix, args) {
+function runCompose(prefix, args, { family = false } = {}) {
   const result = spawnSync('docker', [...prefix, ...args], {
     cwd: ROOT,
+    env: { ...process.env, PLATFORM_LOCAL_FAMILY_MODE: family ? '1' : '0' },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -82,6 +83,7 @@ function help() {
 
   npm run platform:local:init    Create ignored local secrets once
   npm run platform:local:up      Start Postgres, Redis, MinIO, migrate, API and worker
+  node scripts/platform-local.mjs up-family  Experimental family mode on this computer only
   npm run platform:local:migrate Apply/check database migrations
   npm run platform:local:status  Show Compose service status
   npm run platform:local:logs    Follow API, worker and infrastructure logs
@@ -120,7 +122,8 @@ async function main(command, args = []) {
     return;
   }
 
-  if (command === 'up') {
+  if (command === 'up' || command === 'up-family') {
+    const family = command === 'up-family';
     const steps = [
       ['up', '-d', '--wait', 'database', 'redis', 'storage'],
       ['build', 'api'],
@@ -129,13 +132,27 @@ async function main(command, args = []) {
       ['ps'],
     ];
     for (const args of steps) {
-      if (!runCompose(prefix, args)) {
+      if (!runCompose(prefix, args, { family })) {
         process.exitCode = 1;
         return;
       }
     }
+    if (family) console.log('Experimental family UI: http://127.0.0.1:4400/family (this computer only; no internet access).');
     console.log('Local API URL: http://127.0.0.1:4400/api/v2/health');
-    console.log('Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
+    console.log(family ? 'Invitation-only registration and uploads are enabled locally; public registration remains disabled.' : 'Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
+    return;
+  }
+
+  if (command === 'family-invite') {
+    // stdout contains only the new secret; caller must not write it to the log.
+    const result = spawnSync('docker', [...prefix, 'exec', '-T', 'api', 'node', 'services/api/src/platform/family-invite-local.js'], { cwd: ROOT, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8192 });
+    const code = String(result.stdout || '').trim();
+    if (result.error || result.status !== 0 || !/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      console.error('Could not create an invitation. Start family mode and check API health.');
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${code}\n`);
     return;
   }
 

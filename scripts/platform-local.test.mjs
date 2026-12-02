@@ -84,3 +84,15 @@ test('local secret file is excluded from Git and the Docker build context', () =
   assert.match(gitignore, /^\.env\.platform\.local$/m);
   assert.match(dockerignore, /^\.env\.\*$/m);
 });
+
+test('experimental family mode is explicit and the standard stack remains loopback-only', () => {
+  assert.equal(compose.services.api.environment.PLATFORM_LOCAL_FAMILY_MODE, '${PLATFORM_LOCAL_FAMILY_MODE:-0}');
+  assert.deepEqual(compose.services.api.ports, ['127.0.0.1:4400:4400']);
+  assert.equal(compose.services.api.environment.PLATFORM_REGISTRATION_ENABLED, '0');
+  const script = readFileSync(path.join(ROOT, 'scripts/platform-local.mjs'), 'utf8');
+  assert.match(script, /PLATFORM_LOCAL_FAMILY_MODE: family \? '1' : '0'/);
+  assert.match(script, /family-invite/);
+  const issuer = readFileSync(path.join(ROOT, 'services/api/src/platform/family-invite-local.js'), 'utf8');
+  assert.match(issuer, /PLATFORM_LOCAL_FAMILY_MODE !== '1'/);
+  assert.doesNotMatch(issuer, /console\.log/);
+});
