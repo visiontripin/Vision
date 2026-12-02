@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
+import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
   createRightsClaim,
@@ -51,6 +52,7 @@ const ROUTE_METHODS = new Map([
   ['/api/v2/claims', ['POST']],
   ['/api/v2/admin/claims', ['GET']],
   ['/api/v2/uploads', ['POST']],
+  ['/api/v2/album-drafts', ['POST']],
   ['/api/v2/playback/sessions', ['POST']],
   ['/api/v2/events', ['POST']],
   ['/api/v2/recommendations', ['GET']],
@@ -187,7 +189,7 @@ function bearerToken(req) {
  * Creates the isolated v2 platform API. It is deliberately separate from the
  * legacy SQLite HTTP server until a reviewed cutover is approved.
  * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean,
- *   uploadsEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
+ *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
  *   rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
  *   metricsToken?: string, ttsProvider?: import('./voice.js').TtsProvider}} options
  */
@@ -196,6 +198,7 @@ export function createPlatformServer({
   secret,
   registrationEnabled = false,
   uploadsEnabled = false,
+  albumDraftsEnabled = false,
   maxUploadBytes = 200 * 1024 * 1024,
   storage,
   rateLimiter,
@@ -233,7 +236,7 @@ export function createPlatformServer({
       }));
     });
     void handleRequest(req, res, {
-      pool, signingKey, registrationEnabled, uploadsEnabled, maxUploadBytes, storage,
+      pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, maxUploadBytes, storage,
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
@@ -244,7 +247,7 @@ export function createPlatformServer({
 
 async function handleRequest(req, res, context) {
   const {
-    pool, signingKey, registrationEnabled, uploadsEnabled, maxUploadBytes, storage,
+    pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, maxUploadBytes, storage,
     rateLimiter, metricsToken, metrics, ttsProvider, requestId,
   } = context;
   const method = String(req.method || 'GET').toUpperCase();
@@ -256,6 +259,7 @@ async function handleRequest(req, res, context) {
     return;
   }
   const pathname = url.pathname;
+  const albumDraftMatch = /^\/api\/v2\/album-drafts\/([^/]+)$/.exec(pathname);
   const trackPublishMatch = /^\/api\/v2\/tracks\/([^/]+)\/publish$/.exec(pathname);
   const trackMediaMatch = /^\/api\/v2\/tracks\/([^/]+)\/media$/.exec(pathname);
   const trackMatch = /^\/api\/v2\/tracks\/([^/]+)$/.exec(pathname);
@@ -268,6 +272,7 @@ async function handleRequest(req, res, context) {
   const playbackSessionRevokeMatch = /^\/api\/v2\/playback\/sessions\/([^/]+)\/revoke$/.exec(pathname);
   try {
     const methods = ROUTE_METHODS.get(pathname)
+      || (albumDraftMatch ? ['GET', 'DELETE'] : undefined)
       || (trackPublishMatch ? ['POST'] : undefined)
       || (playbackSessionRevokeMatch ? ['POST'] : undefined)
       || (trackMediaMatch ? ['GET'] : undefined)
@@ -392,6 +397,22 @@ async function handleRequest(req, res, context) {
       assertAllowedFields(body, ['stageName', 'bio', 'links', 'offerVersion', 'rightsConfirmed']);
       const profile = await createArtistProfile(pool, user.id, body);
       sendJson(res, 201, profile);
+      return;
+    }
+    if (pathname === '/api/v2/album-drafts' || albumDraftMatch) {
+      // Experimental and deliberately not wired to deployment configuration.
+      if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      if (!albumDraftMatch) {
+        const body = await readJson(req);
+        assertAllowedFields(body, ['title', 'artistDisplay', 'trackIds']);
+        sendJson(res, 201, await createPrivateAlbumDraft(pool, actor, body));
+      } else if (method === 'GET') {
+        sendJson(res, 200, await getPrivateAlbumDraft(pool, actor, albumDraftMatch[1]));
+      } else {
+        await deletePrivateAlbumDraft(pool, actor, albumDraftMatch[1]);
+        sendJson(res, 200, { ok: true });
+      }
       return;
     }
     if (pathname === '/api/v2/catalog') {

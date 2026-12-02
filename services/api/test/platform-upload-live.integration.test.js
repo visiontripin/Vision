@@ -28,7 +28,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     await runPlatformMigrations(pool);
     await storage.ensureBucket();
     await limiter.ready();
-    server = createPlatformServer({ pool, secret, registrationEnabled: true, uploadsEnabled: true, storage, rateLimiter: limiter, maxUploadBytes: 1024 * 1024 });
+    server = createPlatformServer({ pool, secret, registrationEnabled: true, uploadsEnabled: true, albumDraftsEnabled: true, storage, rateLimiter: limiter, maxUploadBytes: 1024 * 1024 });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     const base = `http://127.0.0.1:${server.address().port}`;
     const request = async (url, { token, body, method = 'GET', headers = {} } = {}) => {
@@ -56,9 +56,22 @@ test('live services: user registration, signed upload, real ingest, moderation a
     trackId = intent.data.trackId;
     const draftInput = { title: 'Synthetic album', artistDisplay: 'Synthetic artist', trackIds: [trackId] };
     await assert.rejects(createPrivateAlbumDraft(pool, { id: randomUUID() }, draftInput), error => error.code === 'not_found' && error.status === 404);
-    const draft = await createPrivateAlbumDraft(pool, { id: me.data.id }, draftInput);
+    assert.equal((await request('/api/v2/album-drafts', { method: 'POST', body: draftInput })).status, 401);
+    assert.equal((await request('/api/v2/album-drafts', { method: 'POST', token, body: { ...draftInput, ownerId: me.data.id } })).status, 400);
+    const created = await request('/api/v2/album-drafts', { method: 'POST', token, body: draftInput });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const draft = created.data;
     assert.equal(draft.visibility, 'private');
     assert.equal(draft.tracks[0].id, trackId);
+    const second = await request('/api/v2/auth/register', { method: 'POST', body: { email: `other-${suffix}@example.test`, password: 'synthetic integration password 123!', displayName: 'Other listener' } });
+    assert.equal(second.status, 201);
+    assert.equal((await request(`/api/v2/album-drafts/${draft.id}`, { token: second.data.accessToken })).status, 404);
+    assert.equal((await request(`/api/v2/album-drafts/${draft.id}`, { method: 'DELETE', token: second.data.accessToken })).status, 404);
+    assert.equal((await request('/api/v2/album-drafts', { method: 'POST', token: second.data.accessToken, body: draftInput })).status, 404);
+    assert.equal((await request('/api/v2/album-drafts', { method: 'POST', token, body: draftInput })).status, 409);
+    const httpRead = await request(`/api/v2/album-drafts/${draft.id}`, { token });
+    assert.equal(httpRead.status, 200);
+    assert.equal(httpRead.data.tracks[0].id, trackId);
     await assert.rejects(createPrivateAlbumDraft(pool, { id: me.data.id }, draftInput), error => error.code === 'album_track_conflict' && error.status === 409);
     const draftCount = await pool.query('SELECT count(*)::int AS n FROM album_drafts WHERE owner_id=$1', [me.data.id]);
     assert.equal(draftCount.rows[0].n, 1, 'conflicting draft transaction must roll back');
@@ -101,7 +114,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal(approval.status, 200, JSON.stringify(approval.data));
     const afterApproval = await getPrivateAlbumDraft(pool, { id: me.data.id }, draft.id);
     assert.equal(afterApproval.tracks[0].visibility, 'public', 'read reflects later track transitions; it must not imply album publication');
-    await deletePrivateAlbumDraft(pool, { id: me.data.id }, draft.id);
+    assert.equal((await request(`/api/v2/album-drafts/${draft.id}`, { method: 'DELETE', token })).status, 200);
     await assert.rejects(getPrivateAlbumDraft(pool, { id: me.data.id }, draft.id), error => error.code === 'not_found' && error.status === 404);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM tracks WHERE id=$1', [trackId])).rows[0].n, 1, 'deleting a draft must not delete the track');
     const catalog = await request(`/api/v2/catalog?q=${encodeURIComponent(title)}`);

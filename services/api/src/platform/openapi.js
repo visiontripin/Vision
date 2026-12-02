@@ -335,6 +335,31 @@ export const PLATFORM_OPENAPI = {
         },
       },
     },
+    '/api/v2/album-drafts': {
+      post: {
+        operationId: 'createPrivateAlbumDraft', security: [{ bearerAuth: [] }],
+        description: 'Experimental; disabled in deployed configuration. Creates a private draft from existing owned quarantined tracks, not a batch upload or publication. Repeated requests conflict rather than being idempotent.',
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraftCreate' } } } },
+        responses: {
+          201: { description: 'Private draft created.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraftCreated' } } } },
+          400: { description: 'Invalid metadata or track state.' }, 401: { description: 'Authentication required.' },
+          404: { description: 'Feature disabled or track not found.' }, 409: { description: 'A track already belongs to a draft.' },
+        },
+      },
+    },
+    '/api/v2/album-drafts/{id}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: {
+        operationId: 'getPrivateAlbumDraft', security: [{ bearerAuth: [] }],
+        description: 'Owner-only experimental read. Track status and visibility can change independently and do not imply album publication.',
+        responses: { 200: { description: 'Private draft and current track states.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraft' } } } }, 400: { description: 'Invalid ID.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or draft not found.' } },
+      },
+      delete: {
+        operationId: 'deletePrivateAlbumDraft', security: [{ bearerAuth: [] }],
+        description: 'Owner-only experimental deletion; tracks and media are not deleted.',
+        responses: { 200: { description: 'Draft deleted.', content: { 'application/json': { schema: { type: 'object', required: ['ok'], properties: { ok: { const: true } } } } } }, 400: { description: 'Invalid ID.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or draft not found.' } },
+      },
+    },
     '/api/v2/uploads': {
       post: {
         operationId: 'createUploadIntent', security: [{ bearerAuth: [] }],
@@ -423,6 +448,20 @@ export const PLATFORM_OPENAPI = {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'VisionAccessToken' },
     },
     schemas: {
+      AlbumDraftCreate: {
+        type: 'object', additionalProperties: false, required: ['title', 'artistDisplay', 'trackIds'],
+        properties: { title: { type: 'string', minLength: 1, maxLength: 300 }, artistDisplay: { type: 'string', minLength: 1, maxLength: 300 }, trackIds: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', format: 'uuid' } } },
+      },
+      AlbumDraftCreated: {
+        type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'visibility', 'tracks'],
+        properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' }, tracks: { type: 'array', items: { $ref: '#/components/schemas/AlbumDraftTrackPosition' } } },
+      },
+      AlbumDraftTrackPosition: { type: 'object', required: ['id', 'position'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer', minimum: 1, maximum: 100 } } },
+      AlbumDraft: {
+        type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility', 'tracks'],
+        properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' }, tracks: { type: 'array', items: { type: 'object', required: ['id', 'position', 'status', 'visibility'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer' }, status: { type: 'string' }, visibility: { type: 'string' } } } } },
+      },
+
       PlatformHealthResponse: {
         type: 'object', additionalProperties: false,
         required: ['ok', 'service', 'schemaReady', 'migration', 'requiredMigration', 'rateLimitReady'],

@@ -105,7 +105,7 @@ export async function getPrivateAlbumDraft(pool, actor, albumId) {
 export async function deletePrivateAlbumDraft(pool, actor, albumId) {
   validateDraftAccess(actor, albumId);
   const result = await pool.query('DELETE FROM album_drafts WHERE id = $1 AND owner_id = $2 RETURNING id', [albumId, actor.id]);
-  if (!result.rowCount) throw new PlatformAuthError('not_found', 404, 'Album draft not found.');
+  if (!result.rows.length) throw new PlatformAuthError('not_found', 404, 'Album draft not found.');
 }
 
 /** @param {{id: string}|null} actor @param {unknown} albumId */
