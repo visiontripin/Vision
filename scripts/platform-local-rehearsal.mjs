@@ -29,14 +29,14 @@ export function isolatedCompose(text, image) {
   if (!/^vision-rehearsal-[a-f0-9]{24}:test$/.test(image)) throw new Error('Invalid rehearsal image name.');
   // Windows checkout archives can contain CRLF, while Compose accepts LF.
   let result = text.replace(/\r\n/g, '\n');
-  for (const port of ['9001:9000', '4400:4400']) {
+  for (const port of ['9001:9000', '4400:4400', '4402:4402']) {
     const block = `    ports:\n      - "127.0.0.1:${port}"\n`;
     if (result.split(block).length !== 2) throw new Error(`Expected exactly one known ${port} mapping; refusing rehearsal.`);
     result = result.replace(block, '');
   }
   // Fail closed if new host port mappings are added to the baseline compose file.
   if (/^\s*ports\s*:/m.test(result)) throw new Error('Unexpected port mapping in Compose; refusing rehearsal.');
-  if ((result.match(/vision-platform-local:dev/g) || []).length !== 2) throw new Error('Unexpected platform image configuration.');
+  if ((result.match(/vision-platform-local:dev/g) || []).length !== 3) throw new Error('Unexpected platform image configuration.');
   const endpoint = 'PLATFORM_S3_PUBLIC_ENDPOINT: http://127.0.0.1:9001';
   if (result.split(endpoint).length !== 2) throw new Error('Unexpected storage endpoint; refusing rehearsal.');
   return result.replace(endpoint, 'PLATFORM_S3_PUBLIC_ENDPOINT: http://storage:9000').replaceAll('vision-platform-local:dev', image);
@@ -64,7 +64,7 @@ export async function rehearsal(backupPath, { prepareOnly = false, syntheticStor
   const project = `visionrehearsal${id}`;
   const image = `vision-rehearsal-${id}:test`;
   const temp = mkdtempSync(path.join(os.tmpdir(), 'vision-v2-rehearsal-'));
-  const env = { ...process.env, COMPOSE_PROJECT_NAME: project };
+  const env = { ...process.env, COMPOSE_PROJECT_NAME: project, PLATFORM_LOCAL_FAMILY_MODE: '0', PLATFORM_PAGES_CORS: '0' };
   const composeArgs = ['compose', '--project-name', project, '--env-file', path.join(temp, '.env.platform.local'), '-f', path.join(temp, 'compose.platform.local.yml')];
   let dockerAttempted = false;
   let cleanupOk = false;

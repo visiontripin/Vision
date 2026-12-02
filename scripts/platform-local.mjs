@@ -59,10 +59,10 @@ function composePrefix() {
   return ['compose', '--env-file', ENV_FILE, '-f', COMPOSE_FILE];
 }
 
-function runCompose(prefix, args, { family = false } = {}) {
+function runCompose(prefix, args, { family = false, pages = false } = {}) {
   const result = spawnSync('docker', [...prefix, ...args], {
     cwd: ROOT,
-    env: { ...process.env, PLATFORM_LOCAL_FAMILY_MODE: family ? '1' : '0' },
+    env: { ...process.env, PLATFORM_LOCAL_FAMILY_MODE: family ? '1' : '0', PLATFORM_PAGES_CORS: pages ? '1' : '0' },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -122,8 +122,11 @@ async function main(command, args = []) {
     return;
   }
 
-  if (command === 'up' || command === 'up-family') {
-    const family = command === 'up-family';
+  if (command === 'up' || command === 'up-family' || command === 'up-family-gateway') {
+    const family = command !== 'up';
+    const pages = command === 'up-family-gateway';
+    // Ensure an earlier opt-in gateway cannot survive switching back to a local-only mode.
+    if (!pages && !runCompose(prefix, ['--profile', 'family-gateway', 'stop', 'family-gateway'], { family, pages })) { process.exitCode = 1; return; }
     const steps = [
       ['up', '-d', '--wait', 'database', 'redis', 'storage'],
       ['build', 'api'],
@@ -132,11 +135,13 @@ async function main(command, args = []) {
       ['ps'],
     ];
     for (const args of steps) {
-      if (!runCompose(prefix, args, { family })) {
+      if (!runCompose(prefix, args, { family, pages })) {
         process.exitCode = 1;
         return;
       }
     }
+    if (pages && !runCompose(prefix, ['--profile', 'family-gateway', 'up', '-d', '--no-deps', 'family-gateway'], { family, pages })) { process.exitCode = 1; return; }
+    if (pages) console.log('Experimental restricted gateway on 127.0.0.1:4402; no public tunnel has been started.');
     if (family) console.log('Experimental family UI: http://127.0.0.1:4400/family (this computer only; no internet access).');
     console.log('Local API URL: http://127.0.0.1:4400/api/v2/health');
     console.log(family ? 'Invitation-only registration and uploads are enabled locally; public registration remains disabled.' : 'Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
@@ -174,7 +179,7 @@ async function main(command, args = []) {
   const commands = {
     status: ['ps'],
     logs: ['logs', '--tail=100', '--follow', 'api', 'worker', 'database', 'redis', 'storage'],
-    down: ['down'],
+    down: ['--profile', 'family-gateway', 'down'],
   };
   if (!commands[command]) {
     console.error(`Unknown command: ${command}`);

@@ -24,7 +24,7 @@ test('rehearsal removes host ports and uses a unique image without changing the 
   const result = isolatedCompose(original, image);
   assert.doesNotMatch(result, /^\s*ports\s*:/m);
   assert.doesNotMatch(result, /vision-platform-local:dev/);
-  assert.equal(result.split(image).length - 1, 2);
+  assert.equal(result.split(image).length - 1, 3);
   assert.match(original, /127\.0\.0\.1:4400:4400/);
   const crlf = isolatedCompose(original.replace(/\r?\n/g, '\r\n'), image);
   assert.equal(crlf, result);
@@ -40,6 +40,7 @@ test('build context excludes local secrets and backup bundles', () => {
 
 test('rehearsal refuses altered mappings, new ports and invalid image names', () => {
   assert.throws(() => isolatedCompose(original.replace('127.0.0.1:4400:4400', '0.0.0.0:4400:4400'), image));
+  assert.throws(() => isolatedCompose(original.replace('127.0.0.1:4402:4402', '0.0.0.0:4402:4402'), image));
   assert.throws(() => isolatedCompose(original + '\n    ports:\n      - "1234:1234"\n', image));
   assert.throws(() => isolatedCompose(original, 'vision-platform-local:dev'));
 });

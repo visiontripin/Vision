@@ -104,6 +104,22 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  family-gateway:
+    profiles: ["family-gateway"]
+    image: vision-platform-local:dev
+    command: ["node", "services/api/src/platform/family-gateway-start.js"]
+    ports:
+      - "127.0.0.1:4402:4402"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
   worker:
     image: vision-platform-local:dev
     command: ["node", "services/api/src/platform/worker-start.js"]

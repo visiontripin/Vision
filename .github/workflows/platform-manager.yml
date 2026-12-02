@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PLATFORM_PAGES_CORS=1 node scripts/platform-local.mjs up-family
+          node scripts/platform-local.mjs up-family-gateway
           PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-local-smoke.mjs
           browser_log="$RUNNER_TEMP/family-browser.log"
           if PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-browser-smoke.mjs >"$browser_log" 2>&1; then
@@ -136,5 +136,5 @@ jobs:
         shell: bash
         run: |
           if [ -f .env.platform.local ]; then
-            docker compose --env-file .env.platform.local -f compose.platform.local.yml down --volumes --remove-orphans
+            docker compose --env-file .env.platform.local -f compose.platform.local.yml --profile family-gateway down --volumes --remove-orphans
           fi

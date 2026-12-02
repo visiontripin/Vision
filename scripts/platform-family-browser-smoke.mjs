@@ -11,7 +11,6 @@ import path from 'node:path';
 import { createServer as createHttpsServer } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { buildPagesFamily } from './build-pages-family.mjs';
-import { createFamilyPublicGateway } from '../services/api/src/platform/family-public-gateway.js';
 import { chromium } from 'playwright-core';
 
 if (process.env.PLATFORM_DISPOSABLE_SMOKE !== '1') throw new Error('Refusing to create synthetic accounts or media outside the disposable CI stack.');
@@ -42,7 +41,6 @@ const password = 'synthetic browser password only 123!';
 // CORS remains active and is separately checked with a hostile origin below.
 let tempRoot;
 let proxy;
-let gateway;
 let pagesDirectory;
 const proxyEvents = [];
 let siteUrl = `${base}/family`;
@@ -50,11 +48,9 @@ if (pagesTest) {
   tempRoot = await mkdtemp(path.join(os.tmpdir(), 'vision-pages-browser-'));
   const key = path.join(tempRoot, 'key.pem'), cert = path.join(tempRoot, 'cert.pem');
   command('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=family.example.test']);
-  gateway = createFamilyPublicGateway({ host: '127.0.0.1', port: 4400 });
-  await new Promise((resolve, reject) => { gateway.once('error', reject); gateway.listen(0, '127.0.0.1', resolve); });
   proxy = createHttpsServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
     proxyEvents.push(`${req.method} ${String(req.url || '').split('?')[0]} origin=${req.headers.origin || '-'} preflight=${req.headers['access-control-request-method'] || '-'} private-network=${req.headers['access-control-request-private-network'] || '-'}`);
-    const upstream = httpRequest({ host: '127.0.0.1', port: gateway.address().port, method: req.method, path: req.url, headers: req.headers }, upstreamResponse => {
+    const upstream = httpRequest({ host: '127.0.0.1', port: 4402, method: req.method, path: req.url, headers: req.headers }, upstreamResponse => {
       res.writeHead(upstreamResponse.statusCode || 502, upstreamResponse.headers);
       upstreamResponse.pipe(res);
     });
@@ -186,6 +182,5 @@ try {
   for (const context of contexts) await context.close();
   await browser.close();
   if (proxy) await new Promise(resolve => proxy.close(resolve));
-  if (gateway) await new Promise(resolve => gateway.close(resolve));
   if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
 }
