@@ -36,3 +36,8 @@ test('disabled build preserves the existing site; enabled build pins the reviewe
     assert.match(script, /redirect: 'error'/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('configured family Pages backend is a canonical HTTPS origin, not a runtime-controlled URL', async () => {
+  const config = JSON.parse(await readFile('apps/web/family-backend.json', 'utf8'));
+  assert.equal(validateFamilyBackend(config), 'https://operator.tail6c1212.ts.net');
+});
