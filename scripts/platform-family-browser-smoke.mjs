@@ -66,6 +66,8 @@ try {
   const invitation = await owner.page.locator('#share-link').inputValue();
   assert.ok(invitation.startsWith(`${base}/family?album=`));
   // Navigation clears in-memory tokens; the listener must sign in again.
+  let sharedStatus = null;
+  listener.page.on('response', response => { if (new URL(response.url()).pathname.startsWith('/api/v2/shared-albums/')) sharedStatus = response.status(); });
   await listener.page.goto(invitation);
   await listener.page.locator('#login-form [name=email]').fill(listener.email);
   await listener.page.locator('#login-form [name=password]').fill(password);
@@ -77,7 +79,16 @@ try {
     await listener.page.waitForTimeout(1500);
     await listener.page.locator('#album-form button').click();
   }
-  assert.equal(await listener.page.locator('#tracks button').count(), 2, 'Album did not become available');
+  const count = await listener.page.locator('#tracks button').count();
+  if (count !== 2) {
+    const albumId = new URL(invitation).searchParams.get('album');
+    assert.match(albumId || '', /^[0-9a-f-]{36}$/);
+    const sql = `SELECT t.status,t.visibility,t.fingerprint->>'ingestComplete' AS ingest, count(tv.id) AS variants FROM album_draft_tracks dt JOIN tracks t ON t.id=dt.track_id LEFT JOIN track_variants tv ON tv.track_id=t.id WHERE dt.album_id='${albumId}' GROUP BY t.id ORDER BY t.created_at`;
+    const details = command('docker', ['compose', '--env-file', '.env.platform.local', '-f', 'compose.platform.local.yml', 'exec', '-T', 'database', 'sh', '-c', 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$1"', 'sh', sql], { encoding: 'utf8' }).trim();
+    const statusText = await listener.page.locator('#status').innerText();
+    throw new Error(`Album did not become available: HTTP ${sharedStatus}; UI ${statusText}; track status|visibility|ingest|variants: ${details}`);
+  }
+  assert.equal(count, 2);
   await listener.page.locator('#album-cover').waitFor({ state: 'visible' });
   await listener.page.locator('#tracks button').first().click();
   await listener.page.waitForFunction(() => {
