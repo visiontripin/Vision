@@ -154,7 +154,7 @@ jobs:
         shell: bash
         run: |
           log_file="$RUNNER_TEMP/platform-live-upload.log"
-          if node --test services/api/test/platform-upload-live.integration.test.js >"$log_file" 2>&1; then
+          if node --test services/api/test/platform-upload-live.integration.test.js services/api/test/platform-transcode-security.test.js >"$log_file" 2>&1; then
             cat "$log_file"
           else
             status=$?

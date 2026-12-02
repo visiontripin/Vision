@@ -8,12 +8,18 @@ function ffmpegError(code, message) {
   return Object.assign(new Error(message), { code });
 }
 
+/** Minimize ambient secrets available to the untrusted-media decoder. */
+export function ffmpegEnvironment(env = process.env) {
+  return { PATH: env.PATH || '', LANG: 'C', ...(process.platform === 'win32' && env.SystemRoot ? { SystemRoot: env.SystemRoot } : {}) };
+}
+
 function runFfmpeg(ffmpegPath, args, timeoutMs) {
   return new Promise((resolve, reject) => {
     const child = spawn(ffmpegPath, args, {
       stdio: ['ignore', 'ignore', 'ignore'],
       windowsHide: true,
       shell: false,
+      env: ffmpegEnvironment(),
     });
     let finished = false;
     const timer = setTimeout(() => {
@@ -58,7 +64,7 @@ export async function transcodeAudioFile(inputPath, {
   const opusPath = path.join(directory, 'transcoded.ogg');
   const aacPath = path.join(directory, 'transcoded.m4a');
   try {
-    const common = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath,
+    const common = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-i', inputPath,
       '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'];
     await runFfmpeg(ffmpegPath, [
       ...common, '-c:a', 'libopus', '-b:a', '96k', '-application', 'audio', '-f', 'ogg', opusPath,
