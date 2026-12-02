@@ -237,6 +237,56 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const partial = await fetch(media.data.url, { headers: { range: 'bytes=0-31' } });
     assert.equal(partial.status, 206);
     assert.deepEqual(Buffer.from(await partial.arrayBuffer()), audio.subarray(0, 32));
+    // Owner UI against real API/storage; jsdom emulates DOM, not browser CORS or playback.
+    const ownerDom = new JSDOM(html, { url: `${base}/family`, runScripts: 'outside-only' });
+    try {
+      const win = ownerDom.window;
+      win.HTMLMediaElement.prototype.pause = function () {};
+      win.HTMLMediaElement.prototype.load = function () {};
+      win.HTMLMediaElement.prototype.play = async function () {};
+      const waitFor = (predicate) => new Promise((resolve, reject) => {
+        let observer;
+        const timer = setTimeout(() => { observer?.disconnect(); reject(new Error(`Timed out in owner UI: ${win.document.getElementById('status').textContent}`)); }, 30000);
+        const check = () => { if (predicate()) { clearTimeout(timer); observer?.disconnect(); resolve(); } };
+        observer = new win.MutationObserver(check);
+        observer.observe(win.document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        check();
+      });
+      win.fetch = async (url, options) => {
+        if (options?.body instanceof win.File) {
+          const file = options.body;
+          const bytes = await new Promise((resolve, reject) => {
+            const reader = new win.FileReader();
+            reader.onload = () => resolve(Buffer.from(reader.result));
+            reader.onerror = () => reject(new Error('Fixture file read failed'));
+            reader.readAsArrayBuffer(file);
+          });
+          return fetch(new URL(url, base), { ...options, body: bytes });
+        }
+        return fetch(new URL(url, base), options);
+      };
+      win.eval(script);
+      const loginForm = win.document.getElementById('login-form');
+      loginForm.elements.email.value = `upload-${suffix}@example.test`;
+      loginForm.elements.password.value = 'synthetic integration password 123!';
+      loginForm.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => !win.document.getElementById('album-panel').hidden);
+      const form = win.document.getElementById('upload-form');
+      form.elements.title.value = 'UI synthetic album';
+      form.elements.artist.value = `Fixture ${suffix}`;
+      form.elements.recipient.value = listener.id;
+      form.elements.rights.checked = true;
+      Object.defineProperty(form.elements.files, 'files', { value: [new win.File([audio], 'first.mp3', { type: 'audio/mpeg' }), new win.File([audio], 'second.mp3', { type: 'audio/mpeg' })] });
+      form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => !win.document.getElementById('share-result').hidden);
+      const albumUrl = new URL(win.document.getElementById('share-link').value);
+      const createdId = albumUrl.searchParams.get('album');
+      const createdAlbum = await request(`/api/v2/album-drafts/${createdId}`, { token });
+      assert.equal(createdAlbum.status, 200);
+      assert.deepEqual(createdAlbum.data.tracks.map(t => t.position), [1, 2]);
+      await assert.rejects(getAccountSharedAlbum(pool, listener, createdId), error => error.code === 'not_found', 'unprocessed album must not be accessible yet');
+    } finally { ownerDom.window.close(); }
+
   } finally {
     if (server?.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     if (worker) await worker.close();

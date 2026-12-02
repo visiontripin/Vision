@@ -10,21 +10,33 @@ const trackId = 'abc12345-2222-4222-8222-222222222222';
 const accountId = 'abc12345-3333-4333-8333-333333333333';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function fixture({ logoutFails = false, origin = 'https://private.test' } = {}) {
+function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false } = {}) {
   const dom = new JSDOM(html, { url: `${origin}/family?album=${albumId}`, runScripts: 'outside-only' });
   const { window } = dom;
   const calls = [];
+  let failedUpload = false;
   window.HTMLMediaElement.prototype.pause = function () {};
   window.HTMLMediaElement.prototype.load = function () {};
   window.HTMLMediaElement.prototype.play = async function () {};
   window.fetch = async (url, options) => {
     calls.push({ url, options });
     let data;
-    if (url === '/api/v2/auth/login') data = { accessToken: 'access-secret', refreshToken: 'refresh-secret', user: { id: accountId, displayName: '<b>Listener</b>' } };
+    if (url === '/api/v2/auth/login') data = { accessToken: 'access-secret', refreshToken: 'refresh-secret', user: { id: accountId, displayName: '<b>Listener</b>', role: uploader ? 'artist' : 'listener' } };
     else if (url === '/api/v2/auth/logout') {
       if (logoutFails) return { ok: false, status: 503 };
       data = { ok: true };
-    } else if (url === `/api/v2/shared-albums/${albumId}`) data = { id: albumId, title: '<img src=x onerror=alert(1)>', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: '<script>bad()</script>' }] };
+    } else if (url === '/api/v2/uploads') {
+      const payload = JSON.parse(options.body);
+      const isFirst = payload.title === 'one';
+      data = { uploadId: isFirst ? 'upload-one' : 'upload-two', trackId: isFirst ? trackId : accountId, upload: { url: `https://private-storage.test/${payload.title}`, method: 'PUT' } };
+    } else if (String(url).startsWith('https://private-storage.test/')) {
+      if (uploadFailsOnce && String(url).endsWith('/two') && !failedUpload) { failedUpload = true; return { ok: false, status: 503 }; }
+      return { ok: true, status: 200 };
+    } else if (String(url).startsWith('/api/v2/uploads/') && String(url).endsWith('/complete')) data = { status: 'queued' };
+    else if (url === '/api/v2/album-drafts') data = { id: albumId };
+    else if (url === `/api/v2/album-drafts/${albumId}/access`) data = { ok: true };
+    else if (url === `/api/v2/album-drafts/${albumId}/access/${trackId}`) data = { ok: true };
+    else if (url === `/api/v2/shared-albums/${albumId}`) data = { id: albumId, title: '<img src=x onerror=alert(1)>', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: '<script>bad()</script>' }] };
     else if (url === `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media`) data = { url: 'https://private-storage.test/file?signature=secret' };
     else throw new Error(`unexpected URL ${url}`);
     return { ok: true, status: 200, json: async () => data };
@@ -85,5 +97,37 @@ test('login refuses insecure remote HTTP even when submit is triggered directly'
     await login(f);
     assert.equal(f.calls.length, 0);
     assert.match(f.document.getElementById('status').textContent, /HTTPS/);
+  } finally { f.close(); }
+});
+
+
+test('owner retries a failed file without re-uploading completed tracks and grants a named listener', async () => {
+  const f = fixture({ uploader: true, uploadFailsOnce: true });
+  try {
+    await login(f);
+    const form = f.document.getElementById('upload-form');
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist';
+    form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' }), new f.window.File(['two'], 'two.mp3', { type: 'audio/mpeg' })] });
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick(); await tick();
+    assert.match(f.document.getElementById('status').textContent, /Не удалось передать файл/);
+    assert.equal(f.calls.filter(call => call.url === 'https://private-storage.test/one').length, 1);
+    assert.equal(f.calls.filter(call => call.url === '/api/v2/album-drafts').length, 0);
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick(); await tick();
+    assert.equal(f.calls.filter(call => call.url === 'https://private-storage.test/one').length, 1);
+    assert.equal(f.calls.filter(call => call.url === 'https://private-storage.test/two').length, 2);
+    const intents = f.calls.filter(call => call.url === '/api/v2/uploads' && JSON.parse(call.options.body).title === 'two');
+    assert.equal(intents.length, 2);
+    assert.equal(intents[0].options.headers['Idempotency-Key'], intents[1].options.headers['Idempotency-Key']);
+    const grant = f.calls.find(call => call.url === `/api/v2/album-drafts/${albumId}/access`);
+    assert.deepEqual(JSON.parse(grant.options.body), { recipientId: trackId, rightsConfirmed: true, durationDays: 30 });
+    assert.equal(f.document.getElementById('share-result').hidden, false);
+    assert.equal(f.document.getElementById('share-link').value, `https://private.test/family?album=${albumId}`);
+    assert.equal(f.calls.find(call => call.url === 'https://private-storage.test/one').options.headers.authorization, undefined);
+    f.document.getElementById('revoke-link').click(); await tick();
+    assert.equal(f.calls.at(-1).options.method, 'DELETE');
+    assert.equal(f.document.getElementById('share-result').hidden, true);
   } finally { f.close(); }
 });

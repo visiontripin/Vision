@@ -4,6 +4,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 let accessToken = null;
 let activeAlbum = null;
 let selection = 0;
+let currentUser = null;
+let uploadState = null;
+let uploading = false;
 const status = message => { $('status').textContent = message; };
 function secureUrl(url) {
   return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
@@ -13,10 +16,10 @@ const safeOrigin = secureUrl(new URL(location.href));
 if (!safeOrigin) { $('login-button').disabled = true; status('Для входа требуется защищённое HTTPS-соединение.'); }
 
 
-async function request(path, { method = 'GET', body, authenticated = true } = {}) {
+async function request(path, { method = 'GET', body, authenticated = true, headers = {} } = {}) {
   const response = await fetch(path, {
     method, cache: 'no-store', credentials: 'omit',
-    headers: { ...(authenticated && accessToken ? { authorization: `Bearer ${accessToken}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+    headers: { ...(authenticated && accessToken ? { authorization: `Bearer ${accessToken}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
@@ -40,7 +43,12 @@ function clearAlbum() {
 }
 
 function signOut() {
+  if (uploading) { status('Дождитесь завершения текущей операции загрузки.'); return; }
   accessToken = null;
+  currentUser = null; uploadState = null;
+  $('upload-form').reset();
+  for (const field of $('upload-form').elements) field.disabled = false;
+  $('share-result').hidden = true; $('upload-button').hidden = false; $('upload-progress').replaceChildren();
   clearAlbum();
   $('account-id').textContent = '';
   $('welcome').textContent = '';
@@ -113,6 +121,7 @@ $('login-form').addEventListener('submit', async event => {
     // If revocation fails, refuse to establish the browser session.
     await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: session.refreshToken }, authenticated: false });
     accessToken = session.accessToken;
+    currentUser = session.user;
     $('welcome').textContent = `Вы вошли как ${session.user.displayName}. Сессия действует до 15 минут.`;
     $('account-id').textContent = session.user.id;
     $('login-panel').hidden = true;
@@ -132,3 +141,92 @@ $('copy-id').addEventListener('click', async () => {
   catch { status('Не удалось скопировать автоматически. Выделите и скопируйте ID.'); }
 });
 $('audio').addEventListener('error', () => { if (activeAlbum) status('Аудио недоступно. Выберите трек ещё раз, чтобы обновить ссылку.'); });
+
+
+const AUDIO_EXTENSIONS = Object.freeze({ mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/opus', webm: 'audio/webm' });
+function describeFile(file) {
+  const extension = file.name.split('.').pop().toLowerCase();
+  const contentType = AUDIO_EXTENSIONS[extension];
+  if (!contentType || file.size < 1 || file.size > 200 * 1024 * 1024) throw new Error('Поддерживаются непустые MP3, M4A, AAC, FLAC, WAV, OGG, Opus и WebM до 200 МиБ на файл.');
+  const title = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 300);
+  if (!title) throw new Error('У каждого файла должно быть название.');
+  return { file, title, contentType, key: crypto.randomUUID(), uploaded: false, complete: false, uploadId: null, trackId: null };
+}
+function updateProgress(state) {
+  const list = $('upload-progress'); list.replaceChildren();
+  for (const item of state.items) {
+    const li = document.createElement('li');
+    li.textContent = `${item.title} — ${item.complete ? 'загружен, ожидает обработки' : item.uploaded ? 'проверяется' : 'ожидает загрузки'}`;
+    list.append(li);
+  }
+}
+function freezeUploadForm(disabled) {
+  for (const field of $('upload-form').elements) if (field.id !== 'upload-button') field.disabled = disabled;
+}
+$('upload-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (uploading || !accessToken || !currentUser) return;
+  try {
+    if (!uploadState) {
+      const form = event.currentTarget;
+      const title = form.elements.title.value.trim();
+      const artist = form.elements.artist.value.trim();
+      const recipient = form.elements.recipient.value.trim();
+      const files = Array.from(form.elements.files.files);
+      if (!title || title.length > 300 || !artist || artist.length > 120 || !UUID.test(recipient) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название, исполнителя, ID слушателя, подтвердите права и выберите от 1 до 100 файлов.');
+      if (recipient.toLowerCase() === currentUser.id.toLowerCase()) throw new Error('Нужен ID другого аккаунта.');
+      uploadState = { title, artist, recipient, items: files.map(describeFile), draft: null, draftAttempted: false };
+      freezeUploadForm(true); updateProgress(uploadState);
+    }
+    const state = uploadState;
+    if (state.draftAttempted && !state.draft) throw new Error('Результат создания черновика неизвестен. Не повторяйте загрузку: сначала проверьте список черновиков владельца.');
+    uploading = true; $('upload-button').disabled = true; $('logout').disabled = true;
+    if (currentUser.role === 'listener') {
+      status('Создаём профиль исполнителя…');
+      await request('/api/v2/me/artist', { method: 'POST', body: { stageName: state.artist, rightsConfirmed: true, offerVersion: 'private-alpha-v1' } });
+      currentUser.role = 'artist';
+    }
+    for (const item of state.items) {
+      if (item.complete) continue;
+      if (!item.uploaded) {
+        status(`Загружаем: ${item.title}`);
+        const intent = await request('/api/v2/uploads', { method: 'POST', headers: { 'Idempotency-Key': item.key }, body: { title: item.title, artistDisplay: state.artist, contentType: item.contentType, sizeBytes: item.file.size } });
+        item.uploadId = intent.uploadId; item.trackId = intent.trackId;
+        const target = new URL(intent.upload.url);
+        if (!secureUrl(target) || target.username || target.password || (location.protocol === 'https:' && target.protocol !== 'https:') || intent.upload.method !== 'PUT') throw new Error('Небезопасный адрес загрузки.');
+        const uploaded = await fetch(target.href, { method: 'PUT', headers: { 'Content-Type': item.contentType }, body: item.file, credentials: 'omit' });
+        if (!uploaded.ok) throw new Error('Не удалось передать файл. Повторите попытку.');
+        item.uploaded = true; updateProgress(state);
+      }
+      status(`Проверяем: ${item.title}`);
+      await request(`/api/v2/uploads/${encodeURIComponent(item.uploadId)}/complete`, { method: 'POST' });
+      item.complete = true; updateProgress(state);
+    }
+    if (!state.draft) {
+      status('Создаём черновик альбома…');
+      state.draftAttempted = true;
+      state.draft = await request('/api/v2/album-drafts', { method: 'POST', body: { title: state.title, artistDisplay: state.artist, trackIds: state.items.map(item => item.trackId) } });
+    }
+    status('Предоставляем доступ…');
+    await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientId: state.recipient, rightsConfirmed: true, durationDays: 30 } });
+    const link = new URL('/family', location.origin); link.searchParams.set('album', state.draft.id);
+    $('share-link').value = link.href;
+    $('share-result').hidden = false;
+    $('upload-button').hidden = true;
+    status('Файлы загружены. Альбом станет доступен после обработки всех треков.');
+  } catch (error) {
+    status(error.status === 401 ? 'Сессия истекла. Загрузка остановлена; для продолжения потребуется снова войти.' : (error.message || 'Загрузка остановлена. Попробуйте снова.'));
+  } finally { uploading = false; $('upload-button').disabled = false; $('logout').disabled = false; }
+});
+$('copy-link').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('share-link').value); status('Ссылка скопирована.'); }
+  catch { status('Не удалось скопировать автоматически. Скопируйте ссылку вручную.'); }
+});
+$('revoke-link').addEventListener('click', async () => {
+  if (!uploadState?.draft || uploading) return;
+  try {
+    await request(`/api/v2/album-drafts/${encodeURIComponent(uploadState.draft.id)}/access/${encodeURIComponent(uploadState.recipient)}`, { method: 'DELETE' });
+    $('share-result').hidden = true;
+    status('Доступ отозван. Уже выданная ссылка на аудио может работать до 60 секунд.');
+  } catch (error) { status(error.message || 'Не удалось отозвать доступ.'); }
+});

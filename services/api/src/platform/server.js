@@ -321,7 +321,7 @@ async function handleRequest(req, res, context) {
       const [file, contentType] = FAMILY_ASSETS.get(pathname);
       const content = await readFile(new URL(`./family-web/${file}`, import.meta.url));
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' https: http:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*; media-src 'self' https: http:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
       res.setHeader('X-Frame-Options', 'DENY');
       res.statusCode = 200;
       res.end(content);
