@@ -95,6 +95,15 @@ export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
     run(process.execPath, [script, 'up'], temp, env);
     run(process.execPath, [script, 'restore', backupPath, '--confirm'], temp, env);
     run(process.execPath, [script, 'up'], temp, env);
+    console.log('Comparing restored storage contents with the source backup...');
+    const verificationBackup = path.join(temp, 'verification-backup');
+    run(process.execPath, [script, 'backup', verificationBackup], temp, env);
+    const restored = await verifyPlatformBackup(verificationBackup, bucket, databaseName);
+    const normalize = objects => objects.files.map(({ key, sizeBytes, sha256 }) => ({ key, sizeBytes, sha256 })).sort((a, b) => a.key.localeCompare(b.key));
+    if (JSON.stringify(normalize(restored.objects)) !== JSON.stringify(normalize(manifest.objects))) {
+      throw new Error('Restored storage objects do not match the original backup.');
+    }
+    console.log(`Restored storage verified: ${restored.objects.count} object(s) match source keys, sizes and hashes.`);
     const health = "fetch('http://127.0.0.1:4400/api/v2/health').then(async r=>{let j=await r.json();console.log('Restored isolated API health:',JSON.stringify(j));if(!r.ok||!j.ok||!j.schemaReady||!j.rateLimitReady)process.exitCode=1}).catch(e=>{console.error(e.message);process.exitCode=1})";
     run('docker', [...composeArgs, 'exec', '-T', 'api', 'node', '-e', health], temp, env);
     const counts = 'SELECT (SELECT count(*) FROM tracks) AS tracks, (SELECT count(*) FROM media_objects) AS media_objects, (SELECT count(*) FROM upload_intents) AS upload_intents;';

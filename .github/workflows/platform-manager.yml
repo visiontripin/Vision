@@ -80,6 +80,7 @@ jobs:
           if bash -e -c '
             node scripts/platform-local.mjs init
             node scripts/platform-local.mjs up
+            docker compose --env-file .env.platform.local -f compose.platform.local.yml exec -T storage sh -ec '\''printf "synthetic rehearsal audio fixture" | mc pipe local/vision-media/media/12345678-1234-4234-8234-123456789012/22345678-1234-4234-8234-123456789012/32345678-1234-4234-8234-123456789012'\''
             node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
             package="$RUNNER_TEMP/extracted-vision"
             mkdir -p "$package/scripts" "$package/services/api"
