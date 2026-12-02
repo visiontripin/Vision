@@ -410,13 +410,13 @@ internal sealed class ManagerForm : Form
             return;
         }
         using var dialog = new Form { Text = "Адрес для будущего HTTPS", StartPosition = FormStartPosition.CenterParent, Width = 650, Height = 265, MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog };
-        var explanation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Адрес устройства определён. Это НЕ означает, что сервер доступен извне.\nТуннель не включён, Pages ещё не подключён.\nСкопируйте только адрес для настройки Pages; не отправляйте коды и пароли." };
+        var explanation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Адрес устройства определён. Эта проверка не показывает состояние туннеля или доступность извне.\nЧтобы проверить туннель, нажмите «Статус туннеля» и «Проверить HTTPS».\nНе отправляйте коды и пароли." };
         var value = new TextBox { Dock = DockStyle.Top, ReadOnly = true, Text = origin, Font = new Font("Consolas", 12) };
         var close = new Button { Text = "Закрыть", Dock = DockStyle.Bottom, Height = 38, DialogResult = DialogResult.OK };
         dialog.Controls.Add(close); dialog.Controls.Add(value); dialog.Controls.Add(explanation);
         dialog.AcceptButton = close;
         dialog.ShowDialog(this);
-        Write("Адрес определён; туннель не включён. Значение не записано в журнал.");
+        Write("Адрес определён; состояние туннеля этой кнопкой не проверялось. Значение не записано в журнал.");
     }
     private async Task<string?> ReadTailscaleStatus(string exe, params string[] arguments)
     {
