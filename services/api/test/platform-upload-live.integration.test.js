@@ -10,6 +10,7 @@ import { createPlatformServer } from '../src/platform/server.js';
 import { issueAccessToken } from '../src/platform/auth-crypto.js';
 import { dispatchPlatformOutbox } from '../src/platform/outbox.js';
 import { createPlatformJobProcessor } from '../src/platform/worker.js';
+import { createPlatformRedisConnection, createPlatformQueues, createPlatformWorker } from '../src/platform/queue.js';
 
 const configured = ['PLATFORM_DATABASE_URL', 'PLATFORM_AUTH_SECRET', 'PLATFORM_REDIS_URL', 'PLATFORM_S3_ENDPOINT', 'PLATFORM_S3_BUCKET', 'PLATFORM_S3_ACCESS_KEY_ID', 'PLATFORM_S3_SECRET_ACCESS_KEY'].every(key => process.env[key]);
 
@@ -20,6 +21,8 @@ test('live services: user registration, signed upload, real ingest, moderation a
   const limiter = createPlatformRateLimiter({ secret });
   let server;
   let trackId;
+  let queues;
+  let worker;
   try {
     await runPlatformMigrations(pool);
     await storage.ensureBucket();
@@ -57,12 +60,18 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal(complete.data.status, 'queued');
     const before = await request(`/api/v2/tracks/${trackId}/media`);
     assert.equal(before.status, 404, 'quarantined media must not be publicly readable');
-    const jobs = [];
-    await dispatchPlatformOutbox(pool, { async add(name, payload, options) { jobs.push({ name, payload, options }); return { id: options.jobId }; } });
-    const job = jobs.find(item => item.name === 'ingest.requested' && item.payload.trackId === trackId);
-    assert.ok(job, 'outbox must deliver a matching ingest request');
-    const processor = createPlatformJobProcessor({ pool, storage, maxUploadBytes: 1024 * 1024 });
-    const result = await processor({ name: job.name, data: job.payload });
+    const pendingOutbox = await pool.query("SELECT id FROM platform_outbox WHERE aggregate_id = $1 AND topic = 'ingest.requested'", [trackId]);
+    assert.equal(pendingOutbox.rows.length, 1);
+    const prefix = `vision-upload-it-${randomUUID()}`;
+    const redis = createPlatformRedisConnection();
+    queues = createPlatformQueues({ connection: redis, prefix });
+    await Promise.all([queues.queue.waitUntilReady(), queues.deadLetterQueue.waitUntilReady(), queues.events.waitUntilReady()]);
+    worker = createPlatformWorker({ connection: redis, prefix, deadLetterQueue: queues.deadLetterQueue, processor: createPlatformJobProcessor({ pool, storage, maxUploadBytes: 1024 * 1024 }), concurrency: 1 });
+    await worker.waitUntilReady();
+    await dispatchPlatformOutbox(pool, queues.queue);
+    const job = await queues.queue.getJob(String(pendingOutbox.rows[0].id));
+    assert.ok(job, 'outbox must deliver the ingest job to Redis');
+    const result = await job.waitUntilFinished(queues.events, 60_000);
     assert.equal(result.status, 'quarantine_ready');
     assert.equal(result.fingerprint, 'not_configured');
     const hidden = await request(`/api/v2/catalog?q=${encodeURIComponent(title)}`);
@@ -88,6 +97,12 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.deepEqual(Buffer.from(await partial.arrayBuffer()), audio.subarray(0, 32));
   } finally {
     if (server?.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    if (worker) await worker.close();
+    if (queues) {
+      await queues.queue.obliterate({ force: true });
+      await queues.deadLetterQueue.obliterate({ force: true });
+      await queues.close();
+    }
     if (trackId) {
       const objects = await pool.query('SELECT object_key FROM media_objects WHERE track_id = $1', [trackId]);
       for (const row of objects.rows) await storage.deleteObject(row.object_key).catch(() => {});
