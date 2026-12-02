@@ -54,10 +54,11 @@ describe('platform PostgreSQL schema (PGlite)', () => {
         '006_voice_storage.sql',
         '007_tts_cost_ledger.sql',
         '008_playback_sessions.sql',
+        '009_private_album_drafts.sql',
       ],
-      current: 8,
+      current: 9,
     });
-    assert.deepEqual(migrationResults.second, { applied: [], current: 8 });
+    assert.deepEqual(migrationResults.second, { applied: [], current: 9 });
 
     const tables = await database.query(`
       SELECT table_name FROM information_schema.tables
@@ -65,7 +66,7 @@ describe('platform PostgreSQL schema (PGlite)', () => {
     `);
     const tableNames = new Set(tables.rows.map(({ table_name }) => table_name));
     for (const name of [
-      'users', 'artist_profiles', 'tracks', 'media_objects', 'moderation_queue',
+      'users', 'artist_profiles', 'tracks', 'media_objects', 'moderation_queue', 'album_drafts', 'album_draft_tracks',
       'rights_claims', 'platform_audit_events', 'play_events', 'playback_sessions', 'taste_profiles', 'radio_sessions',
       'radio_schedule', 'radio_scripts', 'tts_cache', 'tts_generation_ledger', 'upload_intents', 'platform_outbox',
     ]) assert.ok(tableNames.has(name), `expected migrated table ${name}`);
@@ -104,9 +105,9 @@ describe('platform PostgreSQL schema (PGlite)', () => {
     });
     await assert.rejects(
       assertPlatformSchemaCurrent(stalePool),
-      /Platform schema is at 007_tts_cost_ledger\.sql, expected 008_playback_sessions\.sql/,
+      /Platform schema is at 007_tts_cost_ledger\.sql, expected 009_private_album_drafts\.sql/,
     );
-    assert.equal(await assertPlatformSchemaCurrent(database), '008_playback_sessions.sql');
+    assert.equal(await assertPlatformSchemaCurrent(database), '009_private_album_drafts.sql');
   });
 
   test('migration 008 keeps one historical play_30s milestone per session before indexing', async () => {
@@ -139,7 +140,7 @@ describe('platform PostgreSQL schema (PGlite)', () => {
       `, [firstMilestone, '20000000-0000-4000-8000-000000000002', session]);
 
       const afterUpgrade = await runPlatformMigrations(upgradePool, { directory: MIGRATIONS_DIR });
-      assert.deepEqual(afterUpgrade.applied, ['008_playback_sessions.sql']);
+      assert.deepEqual(afterUpgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql']);
       const milestones = await upgradeDb.query(`
         SELECT event_id FROM play_events WHERE session_id = $1 AND kind = 'play_30s'
       `, [session]);
@@ -152,6 +153,23 @@ describe('platform PostgreSQL schema (PGlite)', () => {
       await upgradeDb.close();
       await rm(migrationDirectory, { recursive: true, force: true });
     }
+  });
+
+  test('private album membership enforces owner, position and no duplicate tracks', async () => {
+    const owner = (await database.query("INSERT INTO users (display_name) VALUES ('Album owner') RETURNING id")).rows[0].id;
+    const other = (await database.query("INSERT INTO users (display_name) VALUES ('Other owner') RETURNING id")).rows[0].id;
+    const album = (await database.query("INSERT INTO album_drafts (owner_id, title, artist_display) VALUES ($1, 'Draft', 'Artist') RETURNING id", [owner])).rows[0].id;
+    const ownTrack = (await database.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'Own', 'Artist') RETURNING id", [owner])).rows[0].id;
+    const foreignTrack = (await database.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'Other', 'Artist') RETURNING id", [other])).rows[0].id;
+    await database.query('INSERT INTO album_draft_tracks (album_id, track_id, owner_id, position) VALUES ($1,$2,$3,1)', [album, ownTrack, owner]);
+    await assert.rejects(database.query('INSERT INTO album_draft_tracks (album_id, track_id, owner_id, position) VALUES ($1,$2,$3,2)', [album, foreignTrack, owner]), /foreign key/i);
+    await assert.rejects(database.query('INSERT INTO album_draft_tracks (album_id, track_id, owner_id, position) VALUES ($1,$2,$3,2)', [album, ownTrack, owner]), /unique|duplicate/i);
+    await assert.rejects(database.query('INSERT INTO album_draft_tracks (album_id, track_id, owner_id, position) VALUES ($1,$2,$3,101)', [album, foreignTrack, other]), /check constraint/i);
+    await database.query('DELETE FROM album_drafts WHERE id = $1', [album]);
+    const remaining = await database.query('SELECT count(*)::int AS count FROM album_draft_tracks WHERE album_id=$1', [album]);
+    assert.equal(remaining.rows[0].count, 0);
+    const track = await database.query('SELECT id FROM tracks WHERE id=$1', [ownTrack]);
+    assert.equal(track.rows.length, 1, 'deleting a draft must not delete the audio track');
   });
 
   test('case-insensitive email uniqueness and default-quarantine catalog state hold', async () => {

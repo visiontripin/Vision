@@ -33,3 +33,45 @@ export function validateAlbumDraft(actor, input) {
   });
   return { title: input.title.trim(), artistDisplay: input.artistDisplay.trim(), tracks, visibility: 'private' };
 }
+
+/**
+ * Create a draft transactionally from server-loaded and locked tracks.
+ * Internal API only: callers must authenticate and must not expose it as a
+ * public endpoint before a contract and authorization review.
+ * @param {import('pg').Pool} pool
+ * @param {{id: string}|null} actor
+ * @param {{title: unknown, artistDisplay: unknown, trackIds: unknown}} input
+ */
+export async function createPrivateAlbumDraft(pool, actor, input) {
+  if (!actor || typeof actor.id !== 'string' || !UUID.test(actor.id)) throw new PlatformAuthError('invalid_access_token', 401, 'Authentication required.');
+  if (!input || !Array.isArray(input.trackIds) || input.trackIds.length < 1 || input.trackIds.length > MAX_ALBUM_TRACKS || !input.trackIds.every(id => typeof id === 'string' && UUID.test(id))) throw invalid('Invalid album track identifiers.');
+  const ids = input.trackIds.map(id => id.toLowerCase());
+  if (new Set(ids).size !== ids.length) throw invalid('An album cannot contain the same track more than once.');
+  const client = await pool.connect();
+  let started = false;
+  try {
+    await client.query('BEGIN');
+    started = true;
+    const rows = await client.query('SELECT id, owner_id, status, visibility FROM tracks WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [ids]);
+    const byId = new Map(rows.rows.map(row => [row.id, row]));
+    if (byId.size !== ids.length) throw new PlatformAuthError('not_found', 404, 'Track not found.');
+    const draft = validateAlbumDraft(actor, {
+      title: input.title,
+      artistDisplay: input.artistDisplay,
+      tracks: ids.map(id => { const row = byId.get(id); return { id: row.id, ownerId: row.owner_id, status: row.status, visibility: row.visibility }; }),
+    });
+    const created = await client.query('INSERT INTO album_drafts (owner_id, title, artist_display) VALUES ($1,$2,$3) RETURNING id, created_at', [actor.id, draft.title, draft.artistDisplay]);
+    for (const track of draft.tracks) {
+      await client.query('INSERT INTO album_draft_tracks (album_id, track_id, owner_id, position) VALUES ($1,$2,$3,$4)', [created.rows[0].id, track.id, actor.id, track.position]);
+    }
+    await client.query('COMMIT');
+    started = false;
+    return { id: created.rows[0].id, createdAt: created.rows[0].created_at, ...draft };
+  } catch (error) {
+    if (started) await client.query('ROLLBACK');
+    if (error?.code === '23505') throw new PlatformAuthError('album_track_conflict', 409, 'A track already belongs to an album draft.');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
