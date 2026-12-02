@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let accessToken = null;
 let activeAlbum = null;
+let currentTrackId = null;
 let selection = 0;
 let currentUser = null;
 let uploadState = null;
@@ -54,6 +55,7 @@ async function request(path, { method = 'GET', body, authenticated = true, heade
 function clearAlbum() {
   ++selection;
   activeAlbum = null;
+  currentTrackId = null;
   const audio = $('audio');
   audio.pause(); audio.removeAttribute('src'); audio.load();
   $('album-content').hidden = true;
@@ -85,6 +87,7 @@ function signOut() {
 
 async function play(track) {
   const currentSelection = ++selection;
+  currentTrackId = null;
   try {
     status('Подготавливаем трек…');
     const media = await request(`/api/v2/shared-albums/${encodeURIComponent(activeAlbum.id)}/tracks/${encodeURIComponent(track.id)}/media?transport=proxy`);
@@ -93,6 +96,7 @@ async function play(track) {
     if (url.origin !== backendOrigin) throw new Error('Небезопасный адрес аудио.');
     if (!secureUrl(url) || url.username || url.password || (location.protocol === 'https:' && url.protocol !== 'https:')) throw new Error('Небезопасный адрес аудио.');
     const audio = $('audio');
+    currentTrackId = track.id;
     audio.src = url.href;
     $('now-playing').textContent = track.title;
     await audio.play();
@@ -226,6 +230,16 @@ $('copy-id').addEventListener('click', async () => {
   catch { status('Не удалось скопировать автоматически. Выделите и скопируйте ID.'); }
 });
 $('audio').addEventListener('error', () => { if (activeAlbum) status('Аудио недоступно. Выберите трек ещё раз, чтобы обновить ссылку.'); });
+// Obtain a fresh, account-scoped ticket for each track; never reuse a media
+// URL or prefetch the next track. Revocation is checked again by the server.
+$('audio').addEventListener('ended', () => {
+  if (!activeAlbum || !currentTrackId) return;
+  const index = activeAlbum.tracks.findIndex(track => track.id === currentTrackId);
+  const next = index < 0 ? null : activeAlbum.tracks[index + 1];
+  currentTrackId = null;
+  if (next) void play(next);
+  else status('Альбом закончился.');
+});
 
 
 const AUDIO_EXTENSIONS = Object.freeze({ mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/opus', webm: 'audio/webm' });

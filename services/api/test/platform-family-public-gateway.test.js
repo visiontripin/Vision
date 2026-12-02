@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
 import { createFamilyPublicGateway } from '../src/platform/family-public-gateway.js';
 
 const id = 'abcdefab-1234-4234-8234-abcdefabcdef';
@@ -33,5 +33,26 @@ test('experimental public gateway permits only scoped family routes and strips u
     const preflight = await fetch(`${target}/api/v2/album-drafts/${id}/cover`, { method: 'OPTIONS', headers: { origin: 'https://visiontripin.github.io', 'access-control-request-method': 'PUT', 'access-control-request-headers': 'authorization,content-type' } });
     assert.equal(preflight.status, 200);
     assert.equal(seen.at(-1).method, 'OPTIONS');
+  } finally { await close(gateway); await close(upstream); }
+});
+
+
+test('gateway rejects ambiguous raw request targets before forwarding', async () => {
+  let forwarded = 0;
+  const upstream = createServer((_req, res) => { forwarded++; res.end('ok'); });
+  const port = await listen(upstream);
+  const gateway = createFamilyPublicGateway({ host: '127.0.0.1', port });
+  const gatewayPort = await listen(gateway);
+  const raw = path => new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port: gatewayPort, path, method: 'GET' }, res => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    req.on('error', reject); req.end();
+  });
+  try {
+    for (const path of ['/api/v2/other/../shared-albums', '/api/v2/%2e%2e/v2/shared-albums', '//gateway.invalid/api/v2/shared-albums', '/api/v2/other\\..\\shared-albums', '/api/v2/shared-albums#fragment']) {
+      assert.equal(await raw(path), 400, path);
+    }
+    assert.equal(forwarded, 0);
+    assert.equal(await raw('/api/v2/shared-albums?limit=50&after=abc'), 200);
+    assert.equal(forwarded, 1);
   } finally { await close(gateway); await close(upstream); }
 });

@@ -172,12 +172,17 @@ try {
     const audio = document.querySelector('#audio');
     return audio && !audio.paused && audio.currentTime > 0.1;
   }, null, { timeout: 30000 });
+  // Natural ended event must fetch a new ticket and start the second track.
+  await listener.page.waitForFunction(() => {
+    const audio = document.querySelector('#audio');
+    return document.querySelector('#now-playing')?.textContent === 'second' && audio && !audio.paused && audio.currentTime > 0.1;
+  }, null, { timeout: 30000 });
   await owner.page.locator('#revoke-link').click();
   await owner.page.getByText('Доступ отозван. Уже полученные данные отозвать нельзя.').first().waitFor();
   await listener.page.locator('#album-form button').click();
   await listener.page.getByText('Альбом недоступен: проверьте приглашение или попробуйте позже.').waitFor();
   assert.equal(await listener.page.evaluate(() => localStorage.length + sessionStorage.length), 0);
-  console.log(`Real Chromium (${pagesTest ? 'synthetic cross-origin Pages' : 'local'}): self-registration, two-file album, cover, playback and account access revocation passed on disposable stack.`);
+  console.log(`Real Chromium (${pagesTest ? 'synthetic cross-origin Pages' : 'local'}): self-registration, two-file album, cover, consecutive playback and account access revocation passed on disposable stack.`);
 } finally {
   for (const context of contexts) await context.close();
   await browser.close();

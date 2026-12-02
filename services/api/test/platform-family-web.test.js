@@ -10,7 +10,7 @@ const trackId = 'abc12345-2222-4222-8222-222222222222';
 const accountId = 'abc12345-3333-4333-8333-333333333333';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false, registrationDisabled = false, rateLimitOnce = false, remoteBackend = false } = {}) {
+function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false, registrationDisabled = false, rateLimitOnce = false, remoteBackend = false, twoTracks = false, denyNext = false } = {}) {
   const dom = new JSDOM(html, { url: `${origin}/family?album=${albumId}`, runScripts: 'outside-only' });
   const { window } = dom;
   const calls = [];
@@ -50,8 +50,12 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
     else if (url === `/api/v2/shared-albums/${albumId}/cover`) return { ok: true, status: 200, headers: { get: () => 'image/jpeg' }, blob: async () => new window.Blob(['image'], { type: 'image/jpeg' }) };
     else if (url === `/api/v2/album-drafts/${albumId}/access`) data = { ok: true };
     else if (url === `/api/v2/album-drafts/${albumId}/access/${trackId}`) data = { ok: true };
-    else if (url === `/api/v2/shared-albums/${albumId}`) data = { id: albumId, title: '<img src=x onerror=alert(1)>', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: '<script>bad()</script>' }] };
+    else if (url === `/api/v2/shared-albums/${albumId}`) data = { id: albumId, title: '<img src=x onerror=alert(1)>', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: '<script>bad()</script>' }, ...(twoTracks ? [{ id: accountId, position: 2, title: 'Second' }] : [])] };
     else if (url === `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media?transport=proxy`) data = { url: `/api/v2/shared-albums/${albumId}/tracks/${trackId}/stream?ticket=secret` };
+    else if (url === `/api/v2/shared-albums/${albumId}/tracks/${accountId}/media?transport=proxy`) {
+      if (denyNext) return { ok: false, status: 404 };
+      data = { url: `/api/v2/shared-albums/${albumId}/tracks/${accountId}/stream?ticket=next-secret` };
+    }
     else throw new Error(`unexpected URL ${url}`);
     return { ok: true, status: 200, json: async () => data };
   };
@@ -296,5 +300,39 @@ test('listener opens root and sees shared albums after login without an invitati
     assert.equal(f.document.getElementById('album-title').textContent, '<img src=x onerror=alert(1)>');
     f.document.getElementById('logout').click();
     assert.equal(f.document.querySelectorAll('#shared-albums button').length, 0);
+  } finally { f.close(); }
+});
+
+
+test('album advances in order using a fresh authorized media ticket and stops at the end', async () => {
+  const f = fixture({ twoTracks: true });
+  try {
+    await login(f);
+    f.document.querySelector('#tracks button').click(); await tick(); await tick();
+    f.document.getElementById('audio').dispatchEvent(new f.window.Event('ended')); await tick(); await tick();
+    assert.equal(f.calls.at(-1).url, `/api/v2/shared-albums/${albumId}/tracks/${accountId}/media?transport=proxy`);
+    assert.equal(f.calls.at(-1).options.headers.authorization, 'Bearer access-secret');
+    assert.equal(f.document.getElementById('now-playing').textContent, 'Second');
+    const calls = f.calls.length;
+    f.document.getElementById('audio').dispatchEvent(new f.window.Event('ended')); await tick();
+    assert.equal(f.calls.length, calls);
+    assert.match(f.document.getElementById('status').textContent, /Альбом закончился/);
+    f.document.getElementById('logout').click();
+    f.document.getElementById('audio').dispatchEvent(new f.window.Event('ended')); await tick();
+    assert.equal(f.calls.length, calls);
+  } finally { f.close(); }
+});
+
+test('automatic next track stops when album access is revoked', async () => {
+  const f = fixture({ twoTracks: true, denyNext: true });
+  try {
+    await login(f);
+    f.document.querySelector('#tracks button').click(); await tick(); await tick();
+    f.document.getElementById('audio').dispatchEvent(new f.window.Event('ended')); await tick(); await tick();
+    assert.match(f.document.getElementById('status').textContent, /Альбом недоступен/);
+    assert.doesNotMatch(f.document.getElementById('audio').src, /next-secret/);
+    const calls = f.calls.length;
+    f.document.getElementById('audio').dispatchEvent(new f.window.Event('ended')); await tick();
+    assert.equal(f.calls.length, calls);
   } finally { f.close(); }
 });

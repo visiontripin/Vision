@@ -33,6 +33,9 @@ export function createFamilyPublicGateway({ host = 'api', port = 4400, maxConcur
     if (active >= maxConcurrent) { fail(503); return; }
     let url;
     try { url = new URL(req.url || '/', 'http://gateway.invalid'); } catch { fail(400); return; }
+    // Do not authorize a normalized path while forwarding a different raw
+    // target upstream (dot segments, backslashes, absolute form or fragments).
+    if (typeof req.url !== 'string' || req.url !== url.pathname + url.search || !req.url.startsWith('/') || req.url.startsWith('//')) { fail(400); return; }
     const path = url.pathname;
     const match = routes.find(item => item.pattern.test(path));
     if (!match || path.includes('%')) { fail(404); return; }
