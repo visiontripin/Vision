@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
-import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft } from './albums.js';
+import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
   createRightsClaim,
@@ -52,7 +52,7 @@ const ROUTE_METHODS = new Map([
   ['/api/v2/claims', ['POST']],
   ['/api/v2/admin/claims', ['GET']],
   ['/api/v2/uploads', ['POST']],
-  ['/api/v2/album-drafts', ['POST']],
+  ['/api/v2/album-drafts', ['GET', 'POST']],
   ['/api/v2/playback/sessions', ['POST']],
   ['/api/v2/events', ['POST']],
   ['/api/v2/recommendations', ['GET']],
@@ -403,7 +403,9 @@ async function handleRequest(req, res, context) {
       // Experimental and deliberately not wired to deployment configuration.
       if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
       const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
-      if (!albumDraftMatch) {
+      if (!albumDraftMatch && method === 'GET') {
+        sendJson(res, 200, await listPrivateAlbumDrafts(pool, actor, url.searchParams));
+      } else if (!albumDraftMatch) {
         const body = await readJson(req);
         assertAllowedFields(body, ['title', 'artistDisplay', 'trackIds']);
         sendJson(res, 201, await createPrivateAlbumDraft(pool, actor, body));

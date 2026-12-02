@@ -336,6 +336,12 @@ export const PLATFORM_OPENAPI = {
       },
     },
     '/api/v2/album-drafts': {
+      get: {
+        operationId: 'listPrivateAlbumDrafts', security: [{ bearerAuth: [] }],
+        description: 'Experimental, disabled by default. Owner-only keyset pagination in descending creation time and ID order. The cursor is the ID of an existing owned draft; if deleted, restart pagination. Concurrent changes are not a snapshot.',
+        parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } }, { name: 'after', in: 'query', schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Page of private draft summaries.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraftPage' } } } }, 400: { description: 'Invalid query or unavailable cursor.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled.' } },
+      },
       post: {
         operationId: 'createPrivateAlbumDraft', security: [{ bearerAuth: [] }],
         description: 'Experimental; disabled in deployed configuration. Creates a private draft from existing owned quarantined tracks, not a batch upload or publication. Repeated requests conflict rather than being idempotent.',
@@ -448,6 +454,12 @@ export const PLATFORM_OPENAPI = {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'VisionAccessToken' },
     },
     schemas: {
+      AlbumDraftPage: {
+        type: 'object', required: ['items', 'nextCursor'], properties: {
+          items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' } } } },
+          nextCursor: { type: ['string', 'null'], format: 'uuid' },
+        },
+      },
       AlbumDraftCreate: {
         type: 'object', additionalProperties: false, required: ['title', 'artistDisplay', 'trackIds'],
         properties: { title: { type: 'string', minLength: 1, maxLength: 300 }, artistDisplay: { type: 'string', minLength: 1, maxLength: 300 }, trackIds: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', format: 'uuid' } } },

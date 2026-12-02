@@ -69,6 +69,28 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal((await request(`/api/v2/album-drafts/${draft.id}`, { method: 'DELETE', token: second.data.accessToken })).status, 404);
     assert.equal((await request('/api/v2/album-drafts', { method: 'POST', token: second.data.accessToken, body: draftInput })).status, 404);
     assert.equal((await request('/api/v2/album-drafts', { method: 'POST', token, body: draftInput })).status, 409);
+    const ownerList = await request('/api/v2/album-drafts?limit=1', { token });
+    assert.equal(ownerList.status, 200);
+    assert.deepEqual(ownerList.data.items.map(item => item.id), [draft.id]);
+    assert.equal(ownerList.data.nextCursor, null);
+    assert.deepEqual((await request('/api/v2/album-drafts', { token: second.data.accessToken })).data.items, []);
+    assert.equal((await request(`/api/v2/album-drafts?after=${draft.id}`, { token: second.data.accessToken })).status, 400);
+    const nextIntent = await request('/api/v2/uploads', { method: 'POST', token, headers: { 'idempotency-key': `ci-second-${suffix}` }, body: { title: 'Second synthetic', artistDisplay: 'Synthetic artist', contentType: 'audio/mpeg', sizeBytes: audio.length } });
+    assert.equal(nextIntent.status, 201, JSON.stringify(nextIntent.data));
+    const secondDraft = await request('/api/v2/album-drafts', { method: 'POST', token, body: { ...draftInput, trackIds: [nextIntent.data.trackId] } });
+    assert.equal(secondDraft.status, 201, JSON.stringify(secondDraft.data));
+    // Different microseconds must survive cursor conversion through the API.
+    await pool.query("UPDATE album_drafts SET created_at='2026-01-01 00:00:00.000001+00' WHERE id=$1", [draft.id]);
+    await pool.query("UPDATE album_drafts SET created_at='2026-01-01 00:00:00.000002+00' WHERE id=$1", [secondDraft.data.id]);
+    const firstPage = await request('/api/v2/album-drafts?limit=1', { token });
+    assert.deepEqual(firstPage.data.items.map(item => item.id), [secondDraft.data.id]);
+    assert.equal(firstPage.data.nextCursor, secondDraft.data.id);
+    const nextPage = await request(`/api/v2/album-drafts?limit=1&after=${firstPage.data.nextCursor}`, { token });
+    assert.deepEqual(nextPage.data.items.map(item => item.id), [draft.id]);
+    assert.equal(nextPage.data.nextCursor, null);
+    assert.equal((await request(`/api/v2/album-drafts/${secondDraft.data.id}`, { method: 'DELETE', token })).status, 200);
+    assert.equal((await request(`/api/v2/album-drafts?after=${secondDraft.data.id}`, { token })).status, 400);
+
     const httpRead = await request(`/api/v2/album-drafts/${draft.id}`, { token });
     assert.equal(httpRead.status, 200);
     assert.equal(httpRead.data.tracks[0].id, trackId);

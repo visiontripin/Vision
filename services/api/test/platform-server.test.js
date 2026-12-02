@@ -65,7 +65,7 @@ describe('isolated v2 platform HTTP API', () => {
   test('experimental album draft routes are disabled by default', async () => {
     await withServer({}, async base => {
       const id = '8ccf7200-197d-4e0c-a738-f8af221e01e2';
-      for (const [path, method] of [['/api/v2/album-drafts', 'POST'], [`/api/v2/album-drafts/${id}`, 'GET'], [`/api/v2/album-drafts/${id}`, 'DELETE']]) {
+      for (const [path, method] of [['/api/v2/album-drafts', 'POST'], ['/api/v2/album-drafts', 'GET'], [`/api/v2/album-drafts/${id}`, 'GET'], [`/api/v2/album-drafts/${id}`, 'DELETE']]) {
         const result = await request(base, path, { method });
         assert.equal(result.response.status, 404);
       }
@@ -100,6 +100,7 @@ describe('isolated v2 platform HTTP API', () => {
       assert.ok(openapi.body.paths['/api/v2/admin/claims'].get);
       assert.ok(openapi.body.paths['/api/v2/uploads'].post);
       assert.ok(openapi.body.paths['/api/v2/album-drafts'].post);
+      assert.ok(openapi.body.paths['/api/v2/album-drafts'].get);
       assert.ok(openapi.body.paths['/api/v2/album-drafts/{id}'].delete);
       assert.ok(openapi.body.paths['/api/v2/uploads/{id}/complete'].post);
       assert.ok(openapi.body.paths['/api/v2/playback/sessions'].post);
@@ -387,6 +388,41 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal((await request(base, path, { method: 'DELETE', token: owner.body.accessToken })).response.status, 200);
       assert.equal((await request(base, path, { token: owner.body.accessToken })).response.status, 404);
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM tracks WHERE id = ANY($1::uuid[])', [[first, second]])).rows[0].n, 2);
+    });
+  });
+
+  test('experimental draft listing is owner-scoped, paginated and validates cursors', async () => {
+    await withServer({ registrationEnabled: true, albumDraftsEnabled: true }, async base => {
+      const owner = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-list-owner@example.test', password: 'album owner password long', displayName: 'Owner' } });
+      const other = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-list-other@example.test', password: 'album other password long', displayName: 'Other' } });
+      const token = owner.body.accessToken;
+      const drafts = await pool.query(`INSERT INTO album_drafts (owner_id, title, artist_display, created_at) VALUES
+        ($1, 'A', 'Owner', '2026-01-01 00:00:00.000001+00'),
+        ($1, 'B', 'Owner', '2026-01-01 00:00:00.000002+00'),
+        ($1, 'C', 'Owner', '2026-01-01 00:00:00.000002+00'),
+        ($2, 'Secret', 'Other', '2026-01-02 00:00:00+00') RETURNING id, owner_id`, [owner.body.user.id, other.body.user.id]);
+      const ownIds = drafts.rows.filter(row => row.owner_id === owner.body.user.id).map(row => row.id);
+      const secret = drafts.rows.find(row => row.owner_id === other.body.user.id).id;
+      assert.equal((await request(base, '/api/v2/album-drafts')).response.status, 401);
+      for (const query of ['limit=0', 'limit=101', 'limit=01', 'after=no', 'limit=1&limit=2', 'ownerId=x', `after=${secret}`]) {
+        assert.equal((await request(base, `/api/v2/album-drafts?${query}`, { token })).response.status, 400, query);
+      }
+      const seen = [];
+      let cursor = null;
+      do {
+        const response = await request(base, `/api/v2/album-drafts?limit=1${cursor ? `&after=${cursor}` : ''}`, { token });
+        assert.equal(response.response.status, 200);
+        assert.equal(response.body.items.length, 1);
+        seen.push(response.body.items[0].id);
+        cursor = response.body.nextCursor;
+      } while (cursor);
+      assert.deepEqual(new Set(seen), new Set(ownIds));
+      assert.equal(seen.length, 3);
+      assert.equal(seen.at(-1), ownIds[0], 'microsecond precision must be preserved between pages');
+      assert.equal((await request(base, `/api/v2/album-drafts/${seen[0]}`, { method: 'DELETE', token })).response.status, 200);
+      assert.equal((await request(base, `/api/v2/album-drafts?after=${seen[0]}`, { token })).response.status, 400);
+      const otherList = await request(base, '/api/v2/album-drafts', { token: other.body.accessToken });
+      assert.deepEqual(otherList.body.items.map(item => item.id), [secret]);
     });
   });
 

@@ -1,6 +1,5 @@
 // @ts-check
-// Internal validation for a future private album draft. This module does not
-// persist albums, create upload URLs, or authorize publication.
+// Experimental private album drafts. No upload URLs or album publication.
 import { PlatformAuthError } from './auth-crypto.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -74,6 +73,39 @@ export async function createPrivateAlbumDraft(pool, actor, input) {
   } finally {
     client.release();
   }
+}
+
+/** List only the caller's private drafts with a bounded, owner-scoped keyset cursor.
+ * @param {import('pg').Pool} pool
+ * @param {{id: string}|null} actor
+ * @param {URLSearchParams} params
+ */
+export async function listPrivateAlbumDrafts(pool, actor, params) {
+  if (!actor || typeof actor.id !== 'string' || !UUID.test(actor.id)) throw new PlatformAuthError('invalid_access_token', 401, 'Authentication required.');
+  for (const key of params.keys()) {
+    if (!['limit', 'after'].includes(key) || params.getAll(key).length !== 1) throw invalid('Invalid list parameters.');
+  }
+  const rawLimit = params.get('limit');
+  if (rawLimit !== null && !/^(?:[1-9]|[1-9][0-9]|100)$/.test(rawLimit)) throw invalid('Limit must be between 1 and 100.');
+  const limit = rawLimit === null ? 25 : Number(rawLimit);
+  const after = params.get('after');
+  if (after !== null && !UUID.test(after)) throw invalid('Invalid album cursor.');
+  let anchor = null;
+  if (after !== null) {
+    // Text preserves PostgreSQL microseconds, unlike the JavaScript Date parser.
+    const result = await pool.query('SELECT created_at::text AS created_at FROM album_drafts WHERE id = $1 AND owner_id = $2', [after, actor.id]);
+    if (!result.rows.length) throw invalid('Album cursor is no longer available.');
+    anchor = result.rows[0].created_at;
+  }
+  const result = await pool.query(`SELECT id, title, artist_display, created_at, updated_at
+    FROM album_drafts WHERE owner_id = $1
+    AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))
+    ORDER BY created_at DESC, id DESC LIMIT $4`, [actor.id, anchor, after, limit + 1]);
+  const rows = result.rows.slice(0, limit);
+  return {
+    items: rows.map(row => ({ id: row.id, title: row.title, artistDisplay: row.artist_display, createdAt: row.created_at, updatedAt: row.updated_at, visibility: 'private' })),
+    nextCursor: result.rows.length > limit ? rows[rows.length - 1].id : null,
+  };
 }
 
 /** Owner-scoped internal read; track state is current, not a publication guarantee.
