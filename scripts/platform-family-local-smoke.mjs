@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
+if (process.env.PLATFORM_DISPOSABLE_SMOKE !== '1') throw new Error('Refusing to create synthetic accounts or media outside the disposable CI stack.');
+
 const base = 'http://127.0.0.1:4400';
 function issue() {
   const p = spawnSync(process.execPath, ['scripts/platform-local.mjs', 'family-invite'], { encoding: 'utf8' });

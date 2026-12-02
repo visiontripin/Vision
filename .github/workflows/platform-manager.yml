@@ -8,7 +8,7 @@ on:
       - '.github/workflows/platform-manager.yml'
       - 'scripts/platform-local*.mjs'
       - 'scripts/platform-rehearsal-*.mjs'
-      - 'scripts/platform-family-local-smoke.mjs'
+      - 'scripts/platform-family-*-smoke.mjs'
       - 'services/api/src/platform/**'
       - 'compose.platform.local.yml'
       - 'Dockerfile.platform'
@@ -71,6 +71,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22.22.3
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
       - name: Test isolation guards
         run: node --test scripts/platform-local-rehearsal.test.mjs scripts/platform-local-data.test.mjs
       - name: Restore in an isolated project without disturbing the original
@@ -106,7 +108,8 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/platform-local.mjs up-family
-          node scripts/platform-family-local-smoke.mjs
+          PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-local-smoke.mjs
+          PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-browser-smoke.mjs
           node scripts/platform-local.mjs backup "$RUNNER_TEMP/family-backup"
           # Backup restarts the same configured containers, not the default-mode image.
           curl --fail http://127.0.0.1:4400/family >/dev/null

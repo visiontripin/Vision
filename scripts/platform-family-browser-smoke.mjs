@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+// Disposable CI stack ONLY. Exercises real browser controls and audio; it
+// creates synthetic accounts/media and must never run on a real installation.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+
+if (process.env.PLATFORM_DISPOSABLE_SMOKE !== '1') throw new Error('Refusing to create synthetic accounts or media outside the disposable CI stack.');
+
+const base = 'http://127.0.0.1:4400';
+const binary = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find(existsSync);
+assert.ok(binary && existsSync(binary), 'Chrome/Chromium is required for browser acceptance');
+function command(command, args, options = {}) {
+  const p = spawnSync(command, args, { maxBuffer: 4 * 1024 * 1024, ...options });
+  assert.equal(p.status, 0, 'Synthetic fixture or invitation command failed');
+  return p.stdout;
+}
+function issue() {
+  const code = command(process.execPath, ['scripts/platform-local.mjs', 'family-invite'], { encoding: 'utf8' }).trim();
+  assert.match(code, /^[A-Za-z0-9_-]{43}$/);
+  return code;
+}
+function fixture(args) {
+  return command('docker', ['compose', '--env-file', '.env.platform.local', '-f', 'compose.platform.local.yml', 'exec', '-T', 'api', ...args]);
+}
+const audio = fixture(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=3', '-f', 'mp3', 'pipe:1']);
+const cover = fixture(['node', '--input-type=module', '-e', "import sharp from 'sharp';process.stdout.write(await sharp({create:{width:24,height:24,channels:3,background:'#546a42'}}).png().toBuffer());"]);
+const suffix = randomUUID();
+const password = 'synthetic browser password only 123!';
+const browser = await chromium.launch({ executablePath: binary, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const contexts = [];
+try {
+  async function account(name) {
+    const context = await browser.newContext(); contexts.push(context);
+    const page = await context.newPage();
+    await page.goto(`${base}/family`);
+    await page.locator('.register-panel summary').click();
+    const form = page.locator('#register-form');
+    await form.locator('[name=invitationCode]').fill(issue());
+    await form.locator('[name=displayName]').fill(name);
+    await form.locator('[name=email]').fill(`${name}-${suffix}@example.test`);
+    await form.locator('[name=password]').fill(password);
+    await form.locator('button').click();
+    await page.getByText('Аккаунт создан. Теперь войдите со своим паролем.').waitFor();
+    await page.locator('#login-form [name=password]').fill(password);
+    await page.locator('#login-button').click();
+    await page.locator('#album-panel').waitFor({ state: 'visible' });
+    return { context, page, email: `${name}-${suffix}@example.test` };
+  }
+  const owner = await account('browserowner');
+  const listener = await account('browserlistener');
+  const recipient = (await listener.page.locator('#account-id').innerText()).trim();
+  assert.match(recipient, /^[0-9a-f-]{36}$/);
+  await owner.page.locator('#upload-panel summary').click();
+  const form = owner.page.locator('#upload-form');
+  await form.locator('[name=title]').fill('Browser synthetic album');
+  await form.locator('[name=artist]').fill(`Browser ${suffix}`);
+  await form.locator('[name=recipient]').fill(recipient);
+  await form.locator('[name=rights]').check();
+  await form.locator('[name=files]').setInputFiles([{ name: 'first.mp3', mimeType: 'audio/mpeg', buffer: audio }, { name: 'second.mp3', mimeType: 'audio/mpeg', buffer: audio }]);
+  await form.locator('[name=cover]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: cover });
+  await form.locator('#upload-button').click();
+  await owner.page.locator('#share-result').waitFor({ state: 'visible', timeout: 120000 });
+  const invitation = await owner.page.locator('#share-link').inputValue();
+  assert.ok(invitation.startsWith(`${base}/family?album=`));
+  // Navigation clears in-memory tokens; the listener must sign in again.
+  await listener.page.goto(invitation);
+  await listener.page.locator('#login-form [name=email]').fill(listener.email);
+  await listener.page.locator('#login-form [name=password]').fill(password);
+  await listener.page.locator('#login-button').click();
+  await listener.page.locator('#album-panel').waitFor({ state: 'visible' });
+  // Worker completion is asynchronous. Re-open by ID until every track is ready.
+  const deadline = Date.now() + 90000;
+  while (!(await listener.page.locator('#tracks button').count()) && Date.now() < deadline) {
+    await listener.page.waitForTimeout(1500);
+    await listener.page.locator('#album-form button').click();
+  }
+  assert.equal(await listener.page.locator('#tracks button').count(), 2, 'Album did not become available');
+  await listener.page.locator('#album-cover').waitFor({ state: 'visible' });
+  await listener.page.locator('#tracks button').first().click();
+  await listener.page.waitForFunction(() => {
+    const audio = document.querySelector('#audio');
+    return audio && !audio.paused && audio.currentTime > 0.1;
+  }, null, { timeout: 30000 });
+  await owner.page.locator('#revoke-link').click();
+  await owner.page.getByText('Доступ отозван. Уже полученные данные отозвать нельзя.').first().waitFor();
+  await listener.page.locator('#album-form button').click();
+  await listener.page.getByText('Альбом недоступен: проверьте приглашение или попробуйте позже.').waitFor();
+  assert.equal(await listener.page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  console.log('Real Chromium: self-registration, two-file album, cover, playback and account access revocation passed on disposable local stack.');
+} finally {
+  for (const context of contexts) await context.close();
+  await browser.close();
+}
