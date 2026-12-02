@@ -1,5 +1,6 @@
 // @ts-check
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
@@ -38,7 +39,15 @@ import {
 
 const MAX_JSON_BYTES = 16 * 1024;
 const MAX_EVENT_JSON_BYTES = 256 * 1024;
+const FAMILY_ASSETS = new Map([
+  ['/family', ['index.html', 'text/html; charset=utf-8']],
+  ['/family/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
+  ['/family/style.css', ['style.css', 'text/css; charset=utf-8']],
+]);
 const ROUTE_METHODS = new Map([
+  ['/family', ['GET']],
+  ['/family/app.mjs', ['GET']],
+  ['/family/style.css', ['GET']],
   ['/metrics', ['GET']],
   ['/api/v2/health', ['GET']],
   ['/api/v2/openapi.json', ['GET']],
@@ -190,7 +199,7 @@ function bearerToken(req) {
  * Creates the isolated v2 platform API. It is deliberately separate from the
  * legacy SQLite HTTP server until a reviewed cutover is approved.
  * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean,
- *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
+ *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, familyUiEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
  *   rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
  *   metricsToken?: string, ttsProvider?: import('./voice.js').TtsProvider}} options
  */
@@ -200,6 +209,7 @@ export function createPlatformServer({
   registrationEnabled = false,
   uploadsEnabled = false,
   albumDraftsEnabled = false,
+  familyUiEnabled = false,
   maxUploadBytes = 200 * 1024 * 1024,
   storage,
   rateLimiter,
@@ -237,7 +247,7 @@ export function createPlatformServer({
       }));
     });
     void handleRequest(req, res, {
-      pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, maxUploadBytes, storage,
+      pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
@@ -248,7 +258,7 @@ export function createPlatformServer({
 
 async function handleRequest(req, res, context) {
   const {
-    pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, maxUploadBytes, storage,
+    pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
     rateLimiter, metricsToken, metrics, ttsProvider, requestId,
   } = context;
   const method = String(req.method || 'GET').toUpperCase();
@@ -306,6 +316,17 @@ async function handleRequest(req, res, context) {
       if (!await enforceRateLimit(rateLimiter, policy, addressSubject, res, requestId)) return;
     }
 
+    if (FAMILY_ASSETS.has(pathname)) {
+      if (!familyUiEnabled || !albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const [file, contentType] = FAMILY_ASSETS.get(pathname);
+      const content = await readFile(new URL(`./family-web/${file}`, import.meta.url));
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' https: http:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+      res.setHeader('X-Frame-Options', 'DENY');
+      res.statusCode = 200;
+      res.end(content);
+      return;
+    }
     if (pathname === '/metrics') {
       if (!hasMetricsBearer(req, metricsToken)) {
         sendJson(res, 404, { error: { code: 'not_found', message: 'Route not found.', request_id: requestId } });

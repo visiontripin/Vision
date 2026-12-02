@@ -62,6 +62,31 @@ after(async () => {
 });
 
 describe('isolated v2 platform HTTP API', () => {
+  test('family listener assets require both experimental flags and are served with a strict CSP', async () => {
+    for (const options of [{}, { familyUiEnabled: true }, { albumDraftsEnabled: true }]) {
+      await withServer(options, async base => {
+        for (const path of ['/family', '/family/app.mjs', '/family/style.css']) {
+          assert.equal((await fetch(base + path)).status, 404);
+        }
+      });
+    }
+    await withServer({ familyUiEnabled: true, albumDraftsEnabled: true }, async base => {
+      const page = await fetch(base + '/family?album=abc');
+      assert.equal(page.status, 200);
+      assert.match(page.headers.get('content-type'), /text\/html/);
+      assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+      assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(await page.text(), /ЧАСТНОЕ ПРОСЛУШИВАНИЕ/);
+      const js = await fetch(base + '/family/app.mjs');
+      assert.equal(js.status, 200); assert.match(js.headers.get('content-type'), /javascript/);
+      const css = await fetch(base + '/family/style.css');
+      assert.equal(css.status, 200); assert.match(css.headers.get('content-type'), /text\/css/);
+      assert.equal((await fetch(base + '/family/not-an-asset')).status, 404);
+    });
+  });
+
   test('experimental album draft routes are disabled by default', async () => {
     await withServer({}, async base => {
       const id = '8ccf7200-197d-4e0c-a738-f8af221e01e2';

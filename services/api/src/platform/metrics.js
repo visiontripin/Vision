@@ -5,6 +5,9 @@ const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', '
 
 const STATIC_ROUTES = new Set([
   '/metrics',
+  '/family',
+  '/family/app.mjs',
+  '/family/style.css',
   '/api/v2/health',
   '/api/v2/openapi.json',
   '/api/v2/auth/register',

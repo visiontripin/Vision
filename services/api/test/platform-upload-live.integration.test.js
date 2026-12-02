@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { JSDOM } from 'jsdom';
 import { grantAlbumAccountAccess, getAccountSharedAlbum } from '../src/platform/album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft } from '../src/platform/albums.js';
 import { createPlatformPool } from '../src/platform/postgres.js';
@@ -29,7 +30,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     await runPlatformMigrations(pool);
     await storage.ensureBucket();
     await limiter.ready();
-    server = createPlatformServer({ pool, secret, registrationEnabled: true, uploadsEnabled: true, albumDraftsEnabled: true, storage, rateLimiter: limiter, maxUploadBytes: 1024 * 1024 });
+    server = createPlatformServer({ pool, secret, registrationEnabled: true, uploadsEnabled: true, albumDraftsEnabled: true, familyUiEnabled: true, storage, rateLimiter: limiter, maxUploadBytes: 1024 * 1024 });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     const base = `http://127.0.0.1:${server.address().port}`;
     const request = async (url, { token, body, method = 'GET', headers = {} } = {}) => {
@@ -156,6 +157,44 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const privateRange = await fetch(privateMedia.data.url, { headers: { range: 'bytes=0-31' } });
     assert.equal(privateRange.status, 206);
     assert.deepEqual(Buffer.from(await privateRange.arrayBuffer()), privateAudio.subarray(0, 32));
+    // Exercise the delivered browser script against the real API using a DOM
+    // emulator; native browser decoding and networking are checked separately.
+    const html = await (await fetch(`${base}/family`)).text();
+    const script = await (await fetch(`${base}/family/app.mjs`)).text();
+    const dom = new JSDOM(html, { url: `${base}/family?album=${draft.id}`, runScripts: 'outside-only' });
+    try {
+      const win = dom.window;
+      win.HTMLMediaElement.prototype.pause = function () {};
+      win.HTMLMediaElement.prototype.load = function () {};
+      win.HTMLMediaElement.prototype.play = async function () {};
+      const waitFor = (predicate) => new Promise((resolve, reject) => {
+        let observer;
+        const timer = setTimeout(() => { observer?.disconnect(); reject(new Error('Timed out waiting for listener UI')); }, 15000);
+        const check = () => {
+          if (predicate()) { clearTimeout(timer); observer?.disconnect(); resolve(); }
+        };
+        observer = new win.MutationObserver(check);
+        observer.observe(win.document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+        check();
+      });
+      win.fetch = (url, options) => fetch(new URL(url, base), options);
+      win.eval(script);
+      const form = win.document.getElementById('login-form');
+      form.elements.email.value = `other-${suffix}@example.test`;
+      form.elements.password.value = 'synthetic integration password 123!';
+      form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => Boolean(win.document.querySelector('#tracks button')));
+      assert.equal(win.document.getElementById('album-title').textContent, draftInput.title);
+      assert.equal(win.document.getElementById('login-form').elements.password.value, '');
+      assert.equal(win.localStorage.length, 0);
+      win.document.querySelector('#tracks button').click();
+      await waitFor(() => win.document.getElementById('audio').hasAttribute('src'));
+      const source = win.document.getElementById('audio').src;
+      assert.ok(source, 'listener player should request a URL for the chosen track');
+      assert.equal((await fetch(source, { headers: { range: 'bytes=0-31' } })).status, 206);
+      win.document.getElementById('logout').click();
+      assert.equal(win.document.getElementById('audio').hasAttribute('src'), false);
+    } finally { dom.window.close(); }
     const sharedPreview = await getAccountSharedAlbum(pool, listener, draft.id);
     assert.deepEqual(sharedPreview.tracks.map(t => t.id), [trackId]);
     await assert.rejects(getAccountSharedAlbum(pool, { id: randomUUID() }, draft.id), error => error.code === 'not_found');
