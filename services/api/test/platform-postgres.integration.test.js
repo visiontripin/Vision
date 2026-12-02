@@ -27,6 +27,7 @@ const MIGRATION_NAMES = [
   '009_private_album_drafts.sql',
   '010_private_album_account_access.sql',
   '011_private_album_covers.sql',
+  '012_family_registration_invitations.sql',
 ];
 
 test('platform stack works on PostgreSQL 16 with pgvector', {
@@ -69,7 +70,7 @@ test('platform stack works on PostgreSQL 16 with pgvector', {
     `, [firstHistoricalMilestoneId, '20000000-0000-4000-8000-000000000002', historicalSessionId]);
 
     const upgrade = await runPlatformMigrations(pool);
-    assert.deepEqual(upgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql', '010_private_album_account_access.sql', '011_private_album_covers.sql']);
+    assert.deepEqual(upgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql', '010_private_album_account_access.sql', '011_private_album_covers.sql', '012_family_registration_invitations.sql']);
     assert.equal(upgrade.current, MIGRATION_NAMES.length);
     const [rerunA, rerunB] = await Promise.all([runPlatformMigrations(pool), runPlatformMigrations(pool)]);
     assert.deepEqual(rerunA.applied, []);

@@ -144,7 +144,7 @@ $('register-form').addEventListener('submit', async event => {
   let created = false;
   try {
     status('Создаём аккаунт…');
-    const session = await request('/api/v2/auth/register', { method: 'POST', body: { email, password: form.elements.password.value, displayName: form.elements.displayName.value }, authenticated: false });
+    const session = await request('/api/v2/auth/register-invited', { method: 'POST', body: { email, password: form.elements.password.value, displayName: form.elements.displayName.value, invitationCode: form.elements.invitationCode.value.trim() }, authenticated: false });
     created = true;
     // Registration issues a refresh token. Revoke it; do not retain a session.
     await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: session.refreshToken }, authenticated: false });
@@ -153,8 +153,8 @@ $('register-form').addEventListener('submit', async event => {
     form.closest('details').open = false;
     status('Аккаунт создан. Теперь войдите со своим паролем.');
   } catch (error) {
-    status(created ? 'Аккаунт создан, но не удалось завершить сессию регистрации. Попробуйте войти позже.' : error.status === 403 ? 'Регистрация сейчас закрыта администратором.' : error.status === 409 ? 'Аккаунт с такой почтой уже существует.' : error.status === 429 ? 'Слишком много запросов. Подождите и повторите.' : 'Не удалось создать аккаунт. Проверьте данные и доступность сервера.');
-  } finally { form.elements.password.value = ''; $('register-button').disabled = false; }
+    status(created ? 'Аккаунт создан, но не удалось завершить сессию регистрации. Попробуйте войти позже.' : error.status === 403 ? 'Регистрация закрыта или код приглашения недействителен.' : error.status === 409 ? 'Аккаунт с такой почтой уже существует.' : error.status === 429 ? 'Слишком много запросов. Подождите и повторите.' : 'Не удалось создать аккаунт. Проверьте данные и доступность сервера.');
+  } finally { form.elements.password.value = ''; form.elements.invitationCode.value = ''; $('register-button').disabled = false; }
 });
 
 $('login-form').addEventListener('submit', async event => {

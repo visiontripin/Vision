@@ -57,6 +57,7 @@ const ROUTE_METHODS = new Map([
   ['/api/v2/health', ['GET']],
   ['/api/v2/openapi.json', ['GET']],
   ['/api/v2/auth/register', ['POST']],
+  ['/api/v2/auth/register-invited', ['POST']],
   ['/api/v2/auth/login', ['POST']],
   ['/api/v2/auth/refresh', ['POST']],
   ['/api/v2/auth/logout', ['POST']],
@@ -123,7 +124,7 @@ function rateLimitIdentitySubject(value) {
 
 function requestRateLimitPolicies(method, pathname, matches) {
   if (pathname === '/api/v2/health' || pathname === '/api/v2/openapi.json') return [];
-  if (pathname === '/api/v2/auth/register') return [PLATFORM_RATE_LIMIT_POLICIES.registerIp];
+  if (pathname === '/api/v2/auth/register' || pathname === '/api/v2/auth/register-invited') return [PLATFORM_RATE_LIMIT_POLICIES.registerIp];
   if (pathname === '/api/v2/auth/login') return [PLATFORM_RATE_LIMIT_POLICIES.loginIp];
   if (pathname === '/api/v2/auth/refresh' || pathname === '/api/v2/auth/logout') {
     return [PLATFORM_RATE_LIMIT_POLICIES.refreshIp];
@@ -216,7 +217,7 @@ function bearerToken(req) {
 /**
  * Creates the isolated v2 platform API. It is deliberately separate from the
  * legacy SQLite HTTP server until a reviewed cutover is approved.
- * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean,
+ * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean, familyInvitationsEnabled?: boolean,
  *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, familyUiEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
  *   rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
  *   metricsToken?: string, ttsProvider?: import('./voice.js').TtsProvider}} options
@@ -225,6 +226,7 @@ export function createPlatformServer({
   pool,
   secret,
   registrationEnabled = false,
+  familyInvitationsEnabled = false,
   uploadsEnabled = false,
   albumDraftsEnabled = false,
   familyUiEnabled = false,
@@ -265,7 +267,7 @@ export function createPlatformServer({
       }));
     });
     void handleRequest(req, res, {
-      pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+      pool, signingKey, registrationEnabled, familyInvitationsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
@@ -276,7 +278,7 @@ export function createPlatformServer({
 
 async function handleRequest(req, res, context) {
   const {
-    pool, signingKey, registrationEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+    pool, signingKey, registrationEnabled, familyInvitationsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
     rateLimiter, metricsToken, metrics, ttsProvider, requestId,
   } = context;
   const method = String(req.method || 'GET').toUpperCase();
@@ -389,6 +391,17 @@ async function handleRequest(req, res, context) {
     }
     if (pathname === '/api/v2/openapi.json') {
       sendJson(res, 200, PLATFORM_OPENAPI);
+      return;
+    }
+    if (pathname === '/api/v2/auth/register-invited') {
+      if (!familyInvitationsEnabled) throw new PlatformAuthError('registration_disabled', 403, 'Registration is currently disabled.');
+      const body = await readJson(req);
+      if (!await enforceRateLimit(rateLimiter, PLATFORM_RATE_LIMIT_POLICIES.registerIdentity, rateLimitIdentitySubject(body.email), res, requestId)) return;
+      assertAllowedFields(body, ['email', 'password', 'displayName', 'invitationCode']);
+      // A missing code must not silently fall through to open registration.
+      const invitationCode = typeof body.invitationCode === 'string' ? body.invitationCode : null;
+      const result = await registerWithPassword(pool, body, { secret: signingKey, invitationCode });
+      sendJson(res, 201, result);
       return;
     }
     if (pathname === '/api/v2/auth/register') {

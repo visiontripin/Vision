@@ -14,6 +14,8 @@ import {
   verifyPassword,
 } from './auth-crypto.js';
 
+import { lockFamilyRegistrationInvitation } from './family-registration.js';
+
 const ROLES = new Set(['listener', 'artist', 'moderator', 'admin']);
 const INVALID_CREDENTIALS = () => new PlatformAuthError('invalid_credentials', 401, 'Invalid email or password.');
 
@@ -82,9 +84,9 @@ function mapUniqueViolation(error, code, message) {
 /**
  * @param {import('pg').Pool} pool
  * @param {{email: unknown, password: unknown, displayName: unknown}} input
- * @param {{secret?: string|Buffer, nowMs?: number}} [options]
+ * @param {{secret?: string|Buffer, nowMs?: number, invitationCode?: unknown}} [options]
  */
-export async function registerWithPassword(pool, input, { secret, nowMs = Date.now() } = {}) {
+export async function registerWithPassword(pool, input, { secret, nowMs = Date.now(), invitationCode } = {}) {
   const key = requirePlatformAuthSecret(secret);
   const email = normalizeEmail(input?.email);
   if (typeof input?.displayName !== 'string') {
@@ -98,12 +100,17 @@ export async function registerWithPassword(pool, input, { secret, nowMs = Date.n
 
   try {
     return await withTransaction(pool, async (client) => {
+      const invitation = invitationCode === undefined ? null : await lockFamilyRegistrationInvitation(client, invitationCode, nowMs);
       const result = await client.query(`
         INSERT INTO users (email, password_hash, display_name)
         VALUES ($1, $2, $3)
         RETURNING id, email, display_name, primary_role, status, locale, country, city, created_at
       `, [email, passwordHash, displayName]);
       const user = result.rows[0];
+      if (invitation) {
+        await client.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1,$2,$3)', [user.id, invitation.storage_limit_bytes, invitation.monthly_upload_limit]);
+        await client.query('UPDATE family_registration_invitations SET consumed_at=$2, consumed_by=$3 WHERE code_hash=$1', [invitation.hash, new Date(nowMs), user.id]);
+      }
       return (await authBundle(client, user, { secret: key, nowMs })).tokens;
     });
   } catch (error) {

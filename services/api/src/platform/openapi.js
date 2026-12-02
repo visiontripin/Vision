@@ -24,6 +24,9 @@ export const PLATFORM_OPENAPI = {
     '/api/v2/openapi.json': {
       get: { operationId: 'getPlatformOpenApi', responses: { 200: { description: 'This OpenAPI document.' } } },
     },
+    '/api/v2/auth/register-invited': {
+      post: { operationId: 'registerInvitedAccount', description: 'Experimental, disabled by default. A self-selected account and bounded quota are created atomically only with a valid, unexpired, single-use registration invitation. This does not grant album access.', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, required: ['email', 'password', 'displayName', 'invitationCode'], properties: { email: { type: 'string', format: 'email' }, password: { type: 'string', minLength: 12 }, displayName: { type: 'string', minLength: 1, maxLength: 120 }, invitationCode: { type: 'string', minLength: 43, maxLength: 43 } } } } } }, responses: { 201: { description: 'Account created; response includes short-lived access and refresh tokens.' }, 400: { description: 'Invalid input.' }, 403: { description: 'Feature disabled or invitation invalid, expired or consumed.' }, 409: { description: 'Email already in use.' } } },
+    },
     '/api/v2/auth/register': {
       post: {
         operationId: 'registerWithPassword',

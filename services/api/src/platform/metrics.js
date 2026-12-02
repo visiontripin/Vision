@@ -11,6 +11,7 @@ const STATIC_ROUTES = new Set([
   '/api/v2/health',
   '/api/v2/openapi.json',
   '/api/v2/auth/register',
+  '/api/v2/auth/register-invited',
   '/api/v2/auth/login',
   '/api/v2/auth/refresh',
   '/api/v2/auth/logout',

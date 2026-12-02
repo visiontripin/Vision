@@ -6,6 +6,7 @@ import { vector } from '@electric-sql/pglite-pgvector';
 import openapiTS from 'openapi-typescript';
 import { createPlatformServer } from '../src/platform/server.js';
 import { createInMemoryRateLimiter } from '../src/platform/rate-limit.js';
+import { createFamilyRegistrationInvitation } from '../src/platform/family-registration.js';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../src/platform/migrations/', import.meta.url));
@@ -87,6 +88,25 @@ describe('isolated v2 platform HTTP API', () => {
     });
   });
 
+  test('invited registration is separately gated and consumes one code', async () => {
+    const invite = await createFamilyRegistrationInvitation(pool, { storageLimitBytes: 2048, monthlyUploadLimit: 3, expiresInHours: 1 });
+    const body = { email: 'invited-http@example.test', displayName: 'Invited', password: 'a private strong password', invitationCode: invite.code };
+    await withServer({ registrationEnabled: true }, async base => {
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body })).response.status, 403);
+    });
+    await withServer({ familyInvitationsEnabled: true }, async base => {
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body: { ...body, invitationCode: '' } })).response.status, 403);
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body: { ...body, invitationCode: undefined } })).response.status, 403);
+      const created = await request(base, '/api/v2/auth/register-invited', { method: 'POST', body });
+      assert.equal(created.response.status, 201);
+      assert.equal(created.body.user.email, body.email);
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body: { ...body, email: 'reuse@example.test' } })).response.status, 403);
+      const quota = await pool.query('SELECT storage_limit_bytes, monthly_upload_limit FROM user_quotas WHERE user_id=$1', [created.body.user.id]);
+      assert.equal(Number(quota.rows[0].storage_limit_bytes), 2048);
+      assert.equal(quota.rows[0].monthly_upload_limit, 3);
+    });
+  });
+
   test('experimental album draft routes are disabled by default', async () => {
     await withServer({}, async base => {
       const id = '8ccf7200-197d-4e0c-a738-f8af221e01e2';
@@ -103,8 +123,8 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 200);
       assert.equal(health.body.schemaReady, true);
       assert.equal(health.body.rateLimitReady, true);
-      assert.equal(health.body.migration, '011_private_album_covers.sql');
-      assert.equal(health.body.requiredMigration, '011_private_album_covers.sql');
+      assert.equal(health.body.migration, '012_family_registration_invitations.sql');
+      assert.equal(health.body.requiredMigration, '012_family_registration_invitations.sql');
       assert.ok(health.response.headers.get('x-request-id'));
       assert.equal(health.response.headers.get('cache-control'), 'no-store');
 
@@ -201,7 +221,7 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 503);
       assert.equal(health.body.schemaReady, false);
       assert.equal(health.body.migration, '007_tts_cost_ledger.sql');
-      assert.equal(health.body.requiredMigration, '011_private_album_covers.sql');
+      assert.equal(health.body.requiredMigration, '012_family_registration_invitations.sql');
     });
   });
 

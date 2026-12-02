@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 import sharp from 'sharp';
 import { grantAlbumAccountAccess, getAccountSharedAlbum } from '../src/platform/album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft } from '../src/platform/albums.js';
+import { createFamilyRegistrationInvitation } from '../src/platform/family-registration.js';
 import { createPlatformPool } from '../src/platform/postgres.js';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
 import { createPlatformStorage } from '../src/platform/storage.js';
@@ -31,7 +32,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     await runPlatformMigrations(pool);
     await storage.ensureBucket();
     await limiter.ready();
-    server = createPlatformServer({ pool, secret, registrationEnabled: true, uploadsEnabled: true, albumDraftsEnabled: true, familyUiEnabled: true, storage, rateLimiter: limiter, maxUploadBytes: 1024 * 1024 });
+    server = createPlatformServer({ pool, secret, registrationEnabled: true, familyInvitationsEnabled: true, uploadsEnabled: true, albumDraftsEnabled: true, familyUiEnabled: true, storage, rateLimiter: limiter, maxUploadBytes: 1024 * 1024 });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     const base = `http://127.0.0.1:${server.address().port}`;
     const request = async (url, { token, body, method = 'GET', headers = {} } = {}) => {
@@ -275,6 +276,8 @@ test('live services: user registration, signed upload, real ingest, moderation a
       win.fetch = (url, options) => fetch(new URL(url, base), options);
       win.eval(script);
       const form = win.document.getElementById('register-form');
+      const invite = await createFamilyRegistrationInvitation(pool, { storageLimitBytes: 1048576, monthlyUploadLimit: 5, expiresInHours: 1 });
+      form.elements.invitationCode.value = invite.code;
       form.elements.displayName.value = 'Self registered listener';
       form.elements.email.value = `self-${suffix}@example.test`;
       form.elements.password.value = 'self chosen synthetic password 123!';
@@ -294,6 +297,16 @@ test('live services: user registration, signed upload, real ingest, moderation a
       assert.equal(selfLogin.status, 200);
       await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: selfLogin.data.refreshToken } });
     } finally { registrationDom.window.close(); }
+
+    // Real PostgreSQL serializes competing redemptions; exactly one user wins.
+    const raceInvite = await createFamilyRegistrationInvitation(pool, { storageLimitBytes: 4096, monthlyUploadLimit: 2, expiresInHours: 1 });
+    const race = await Promise.all(['one', 'two'].map(n => request('/api/v2/auth/register-invited', { method: 'POST', body: { email: `race-${n}-${suffix}@example.test`, password: 'self chosen synthetic password 123!', displayName: 'Race listener', invitationCode: raceInvite.code } })));
+    assert.deepEqual(race.map(r => r.status).sort(), [201, 403]);
+    const winner = race.find(r => r.status === 201);
+    const winnerQuota = await pool.query('SELECT storage_limit_bytes, monthly_upload_limit FROM user_quotas WHERE user_id=$1', [winner.data.user.id]);
+    assert.equal(Number(winnerQuota.rows[0].storage_limit_bytes), 4096);
+    assert.equal(winnerQuota.rows[0].monthly_upload_limit, 2);
+    await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: winner.data.refreshToken } });
 
     // Owner UI against real API/storage; jsdom emulates DOM, not browser CORS or playback.
     const ownerDom = new JSDOM(html, { url: `${base}/family`, runScripts: 'outside-only' });

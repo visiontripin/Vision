@@ -24,7 +24,7 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
   window.fetch = async (url, options) => {
     calls.push({ url, options });
     let data;
-    if (url === '/api/v2/auth/register') {
+    if (url === '/api/v2/auth/register-invited') {
       if (registrationDisabled) return { ok: false, status: 403 };
       data = { accessToken: 'registered-access', refreshToken: 'registered-refresh', user: { id: accountId } };
     } else if (url === '/api/v2/auth/login') data = { accessToken: 'access-secret', refreshToken: 'refresh-secret', user: { id: accountId, displayName: '<b>Listener</b>', role: uploader ? 'artist' : 'listener' } };
@@ -150,11 +150,11 @@ test('users create their own account explicitly and are asked to sign in', async
   try {
     assert.equal(f.calls.length, 0, 'loading the page never creates an account');
     const form = f.document.getElementById('register-form');
-    form.elements.displayName.value = 'New user'; form.elements.email.value = 'new@example.test'; form.elements.password.value = 'a long private password';
+    form.elements.invitationCode.value = 'my-private-invitation-code'; form.elements.displayName.value = 'New user'; form.elements.email.value = 'new@example.test'; form.elements.password.value = 'a long private password';
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
     await tick(); await tick();
-    assert.deepEqual(f.calls.map(c => c.url), ['/api/v2/auth/register', '/api/v2/auth/logout']);
-    assert.deepEqual(JSON.parse(f.calls[0].options.body), { email: 'new@example.test', password: 'a long private password', displayName: 'New user' });
+    assert.deepEqual(f.calls.map(c => c.url), ['/api/v2/auth/register-invited', '/api/v2/auth/logout']);
+    assert.deepEqual(JSON.parse(f.calls[0].options.body), { email: 'new@example.test', password: 'a long private password', displayName: 'New user', invitationCode: 'my-private-invitation-code' });
     assert.equal(JSON.parse(f.calls[1].options.body).refreshToken, 'registered-refresh');
     assert.equal(form.elements.password.value, '');
     assert.equal(f.document.getElementById('login-form').elements.email.value, 'new@example.test');
