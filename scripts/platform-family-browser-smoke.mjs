@@ -5,11 +5,18 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createServer as createHttpsServer } from 'node:https';
+import { request as httpRequest } from 'node:http';
+import { buildPagesFamily } from './build-pages-family.mjs';
 import { chromium } from 'playwright-core';
 
 if (process.env.PLATFORM_DISPOSABLE_SMOKE !== '1') throw new Error('Refusing to create synthetic accounts or media outside the disposable CI stack.');
 
 const base = 'http://127.0.0.1:4400';
+const pagesTest = process.env.PLATFORM_PAGES_SMOKE === '1';
 const binary = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find(existsSync);
 assert.ok(binary && existsSync(binary), 'Chrome/Chromium is required for browser acceptance');
 function command(command, args, options = {}) {
@@ -29,13 +36,49 @@ const audio = fixture(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequ
 const cover = fixture(['node', '--input-type=module', '-e', "import sharp from 'sharp';process.stdout.write(await sharp({create:{width:24,height:24,channels:3,background:'#546a42'}}).png().toBuffer());"]);
 const suffix = randomUUID();
 const password = 'synthetic browser password only 123!';
-const browser = await chromium.launch({ executablePath: binary, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+let tempRoot;
+let proxy;
+let pagesDirectory;
+let siteUrl = `${base}/family`;
+if (pagesTest) {
+  tempRoot = await mkdtemp(path.join(os.tmpdir(), 'vision-pages-browser-'));
+  const key = path.join(tempRoot, 'key.pem'), cert = path.join(tempRoot, 'cert.pem');
+  command('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=family.example.test']);
+  proxy = createHttpsServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
+    const upstream = httpRequest({ host: '127.0.0.1', port: 4400, method: req.method, path: req.url, headers: req.headers }, upstreamResponse => {
+      res.writeHead(upstreamResponse.statusCode || 502, upstreamResponse.headers);
+      upstreamResponse.pipe(res);
+    });
+    upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+    req.pipe(upstream);
+  });
+  await new Promise((resolve, reject) => { proxy.once('error', reject); proxy.listen(0, '127.0.0.1', resolve); });
+  const backend = `https://family.example.test:${proxy.address().port}`;
+  const web = path.join(tempRoot, 'apps/web');
+  await mkdir(path.join(web, 'dist-pages'), { recursive: true });
+  await mkdir(path.join(tempRoot, 'services/api/src/platform'), { recursive: true });
+  await cp('services/api/src/platform/family-web', path.join(tempRoot, 'services/api/src/platform/family-web'), { recursive: true });
+  await writeFile(path.join(web, 'family-backend.json'), JSON.stringify({ apiOrigin: backend }));
+  await buildPagesFamily({ root: tempRoot });
+  pagesDirectory = path.join(web, 'dist-pages');
+  siteUrl = 'https://visiontripin.github.io/Vision/';
+}
+const browser = await chromium.launch({ executablePath: binary, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', ...(pagesTest ? ['--no-proxy-server', '--host-resolver-rules=MAP family.example.test 127.0.0.1'] : [])] });
 const contexts = [];
 try {
   async function account(name) {
-    const context = await browser.newContext(); contexts.push(context);
+    const context = await browser.newContext({ ignoreHTTPSErrors: pagesTest }); contexts.push(context);
+    if (pagesTest) {
+      await context.route('https://visiontripin.github.io/**', async route => {
+        const pathname = new URL(route.request().url()).pathname;
+        const files = { '/Vision/': ['index.html', 'text/html'], '/Vision/family-assets/app.mjs': ['family-assets/app.mjs', 'text/javascript'], '/Vision/family-assets/style.css': ['family-assets/style.css', 'text/css'] };
+        const file = files[pathname];
+        if (!file) return route.fulfill({ status: 404, body: 'Not found' });
+        return route.fulfill({ status: 200, contentType: file[1], body: await readFile(path.join(pagesDirectory, file[0])) });
+      });
+    }
     const page = await context.newPage();
-    await page.goto(`${base}/family`);
+    await page.goto(siteUrl);
     await page.locator('.register-panel summary').click();
     const form = page.locator('#register-form');
     await form.locator('[name=invitationCode]').fill(issue());
@@ -64,7 +107,7 @@ try {
   await form.locator('#upload-button').click();
   await owner.page.locator('#share-result').waitFor({ state: 'visible', timeout: 120000 });
   const invitation = await owner.page.locator('#share-link').inputValue();
-  assert.ok(invitation.startsWith(`${base}/family?album=`));
+  assert.ok(invitation.startsWith(`${siteUrl}?album=`));
   // Navigation clears in-memory tokens; the listener must sign in again.
   let sharedStatus = null;
   listener.page.on('response', response => { if (new URL(response.url()).pathname.startsWith('/api/v2/shared-albums/')) sharedStatus = response.status(); });
@@ -109,8 +152,10 @@ try {
   await listener.page.locator('#album-form button').click();
   await listener.page.getByText('Альбом недоступен: проверьте приглашение или попробуйте позже.').waitFor();
   assert.equal(await listener.page.evaluate(() => localStorage.length + sessionStorage.length), 0);
-  console.log('Real Chromium: self-registration, two-file album, cover, playback and account access revocation passed on disposable local stack.');
+  console.log(`Real Chromium (${pagesTest ? 'synthetic cross-origin Pages' : 'local'}): self-registration, two-file album, cover, playback and account access revocation passed on disposable stack.`);
 } finally {
   for (const context of contexts) await context.close();
   await browser.close();
+  if (proxy) await new Promise(resolve => proxy.close(resolve));
+  if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
 }

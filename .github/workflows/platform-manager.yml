@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/platform-local.mjs up-family
+          PLATFORM_PAGES_CORS=1 node scripts/platform-local.mjs up-family
           PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-local-smoke.mjs
           browser_log="$RUNNER_TEMP/family-browser.log"
           if PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-browser-smoke.mjs >"$browser_log" 2>&1; then
@@ -116,6 +116,15 @@ jobs:
             detail="$(tail -n 25 "$browser_log" | tr '\r\n' ' ' | cut -c1-3000)"
             detail="${detail//'%'/'%25'}"
             echo "::error title=Browser family smoke failed::$detail"
+            cat "$browser_log"
+            exit 1
+          fi
+          if PLATFORM_DISPOSABLE_SMOKE=1 PLATFORM_PAGES_SMOKE=1 node scripts/platform-family-browser-smoke.mjs >"$browser_log" 2>&1; then
+            cat "$browser_log"
+          else
+            detail="$(tail -n 25 "$browser_log" | tr '\r\n' ' ' | cut -c1-3000)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Cross-origin Pages browser smoke failed::$detail"
             cat "$browser_log"
             exit 1
           fi

@@ -15,6 +15,7 @@ x-platform-environment: &platform-environment
   PLATFORM_REGISTRATION_ENABLED: "0"
   # Opt-in through the Windows local manager; never publish this stack externally.
   PLATFORM_LOCAL_FAMILY_MODE: ${PLATFORM_LOCAL_FAMILY_MODE:-0}
+  PLATFORM_PAGES_CORS: ${PLATFORM_PAGES_CORS:-0}
   PLATFORM_UPLOADS_ENABLED: "0"
   PLATFORM_UPLOAD_MAX_BYTES: "209715200"
   NODE_ENV: production
