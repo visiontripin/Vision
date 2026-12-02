@@ -109,7 +109,16 @@ jobs:
           set -euo pipefail
           node scripts/platform-local.mjs up-family
           PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-local-smoke.mjs
-          PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-browser-smoke.mjs
+          browser_log="$RUNNER_TEMP/family-browser.log"
+          if PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-browser-smoke.mjs >"$browser_log" 2>&1; then
+            cat "$browser_log"
+          else
+            detail="$(tail -n 25 "$browser_log" | tr '\r\n' ' ' | cut -c1-3000)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Browser family smoke failed::$detail"
+            cat "$browser_log"
+            exit 1
+          fi
           node scripts/platform-local.mjs backup "$RUNNER_TEMP/family-backup"
           # Backup restarts the same configured containers, not the default-mode image.
           curl --fail http://127.0.0.1:4400/family >/dev/null
