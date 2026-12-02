@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -23,7 +24,9 @@ internal static class Program
             if (TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != "https://family.example.ts.net" ||
                 TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Stopped\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != null ||
                 TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"evil.ts.net.example.com.\"}}") != null ||
-                TailscaleDiscovery.OriginFromStatus("not json") != null) return 1;
+                TailscaleDiscovery.OriginFromStatus("not json") != null ||
+                !PortDiagnostics.RelevantPorts(new[] { 9001, 1234, 4402 }, false).SequenceEqual(new[] { 9001 }) ||
+                !PortDiagnostics.RelevantPorts(new[] { 9001, 4402 }, true).SequenceEqual(new[] { 9001, 4402 })) return 1;
             try
             {
                 using Process p = Process.Start(new ProcessStartInfo(Path.Combine(root, "runtime", "node.exe"), "--version") { UseShellExecute = false, CreateNoWindow = true })!;
@@ -58,6 +61,17 @@ internal static class TailscaleDiscovery
         catch (JsonException) { return null; }
         catch (InvalidOperationException) { return null; }
         catch (KeyNotFoundException) { return null; }
+    }
+}
+
+internal static class PortDiagnostics
+{
+    // Called only after a failed start, so existing listeners are clues, not
+    // proof of the failing process or permission to stop it.
+    public static int[] RelevantPorts(IEnumerable<int> listening, bool pages)
+    {
+        var occupied = listening.ToHashSet();
+        return (pages ? new[] { 9001, 4400, 4402 } : new[] { 9001, 4400 }).Where(occupied.Contains).ToArray();
     }
 }
 
@@ -155,6 +169,20 @@ internal sealed class ManagerForm : Form
             await CheckHealth();
             if (pages) await CheckPagesGateway();
         }
+        else DiagnosePortConflicts(pages);
+    }
+    private void DiagnosePortConflicts(bool pages)
+    {
+        try
+        {
+            int[] ports = PortDiagnostics.RelevantPorts(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(endpoint => endpoint.Port), pages);
+            if (ports.Length == 0) return;
+            Write("Проверка после ошибки: обнаружены слушающие TCP-порты " + string.Join(", ", ports) + ". Это возможная причина, но не определяет владельца порта.");
+            Write("Возможно, запущена предыдущая копия Vision. В её окне нажмите «Остановить» или проверьте порт в Docker Desktop; чужие программы не останавливайте без проверки.");
+            Write("Папки и Docker volumes не удаляйте. Другие папки могут использовать отдельные базы; для переноса нужна проверенная резервная копия.");
+            Audit("port_conflict_hint");
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { Write("Не удалось проверить занятые порты. Посмотрите исходную ошибку Docker выше."); }
     }
     private void OpenLocalFamily()
     {

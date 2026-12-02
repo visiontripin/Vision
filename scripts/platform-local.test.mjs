@@ -120,3 +120,13 @@ test('Tailscale address preparation is read-only and does not open a tunnel', ()
   assert.match(manager, /ts\\\.net/);
   assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:funnel|serve|up|set)"\)/);
 });
+
+test('failed Windows startup gives non-destructive port-conflict guidance', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /else DiagnosePortConflicts\(pages\)/);
+  assert.match(manager, /GetActiveTcpListeners/);
+  assert.match(manager, /new\[\] \{ 9001, 4400, 4402 \}/);
+  assert.match(manager, /не определяет владельца порта/);
+  assert.match(manager, /Docker volumes не удаляйте/);
+  assert.doesNotMatch(manager, /docker.*(?:kill|prune)/i);
+});
