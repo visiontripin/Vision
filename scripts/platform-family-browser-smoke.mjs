@@ -78,6 +78,10 @@ try {
       });
     }
     const page = await context.newPage();
+    const diagnostics = [];
+    page.on('requestfailed', request => { diagnostics.push(`request-failed ${new URL(request.url()).pathname} ${request.failure()?.errorText || 'unknown'}`); });
+    page.on('response', response => { const url = new URL(response.url()); if (url.pathname.startsWith('/api/v2/')) diagnostics.push(`response ${url.pathname} ${response.status()}`); });
+    page.on('pageerror', error => { diagnostics.push(`page-error ${error.name}`); });
     await page.goto(siteUrl);
     await page.locator('.register-panel summary').click();
     const form = page.locator('#register-form');
@@ -86,7 +90,8 @@ try {
     await form.locator('[name=email]').fill(`${name}-${suffix}@example.test`);
     await form.locator('[name=password]').fill(password);
     await form.locator('button').click();
-    await page.getByText('Аккаунт создан. Теперь войдите со своим паролем.').waitFor();
+    try { await page.getByText('Аккаунт создан. Теперь войдите со своим паролем.').waitFor(); }
+    catch { throw new Error(`Registration UI failed: ${await page.locator('#status').innerText()}; ${diagnostics.slice(-12).join('; ')}`); }
     await page.locator('#login-form [name=password]').fill(password);
     await page.locator('#login-button').click();
     await page.locator('#album-panel').waitFor({ state: 'visible' });
