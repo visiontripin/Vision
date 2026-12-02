@@ -22,16 +22,17 @@
       <form class="open-form" id="album-form"><label for="album-id">Идентификатор альбома</label><div><input id="album-id" name="albumId" placeholder="Вставьте идентификатор или откройте ссылку" required><button class="primary" type="submit">Открыть ↗</button></div></form>
       <p class="hint">Ссылка на альбом работает только для аккаунта, которому владелец предоставил доступ.</p>
       <section id="album-content" class="album" hidden>
-        <div class="cover" aria-label="Обложка пока в разработке"><div class="cover-orbit"></div><div class="cover-star">✳</div><span>ОБЛОЖКА В РАЗРАБОТКЕ</span></div>
+        <div class="cover"><div class="cover-orbit"></div><div class="cover-star">✳</div><span>ОБЛОЖКА НЕДОСТУПНА</span><img id="album-cover" alt="Обложка альбома" hidden></div>
         <div class="album-info"><div class="eyebrow">ПРИВАТНЫЙ АЛЬБОМ</div><h2 id="album-title"></h2><p id="album-artist"></p><ol id="tracks"></ol></div>
         <div class="player"><span id="now-playing">Выберите трек</span><audio id="audio" controls preload="none"></audio><small>Если перемотка не работает после долгой паузы, выберите трек снова.</small></div>
       </section>
       <details class="upload-panel" id="upload-panel">
         <summary>Загрузить альбом <span>＋</span></summary>
-        <p>Выберите файлы в нужном порядке. Для отправки нужен ID аккаунта получателя. Загрузка общей обложки ещё в разработке.</p>
+        <p>Выберите файлы в нужном порядке. Для отправки нужен ID аккаунта получателя. Выберите общую обложку для альбома.</p>
         <form id="upload-form">
           <div class="form-grid"><label>Название альбома<input name="title" maxlength="300" required></label><label>Исполнитель<input name="artist" maxlength="120" required></label></div>
           <label>Аудиофайлы<input name="files" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac,.webm" multiple required></label>
+          <label>Обложка (PNG, JPEG или WebP до 8 МиБ)<input name="cover" type="file" accept="image/png,image/jpeg,image/webp" required></label>
           <label>ID аккаунта слушателя<input name="recipient" placeholder="ID из аккаунта слушателя" required></label>
           <label class="confirm"><input name="rights" type="checkbox" required><span>Подтверждаю, что имею право загрузить эти записи и предоставить к ним доступ слушателю.</span></label>
           <button class="primary" id="upload-button" type="submit">Загрузить и предоставить доступ ↗</button>

@@ -15,6 +15,8 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
   const { window } = dom;
   const calls = [];
   let failedUpload = false;
+  window.URL.createObjectURL = () => 'blob:https://private.test/cover';
+  window.URL.revokeObjectURL = () => {};
   window.HTMLMediaElement.prototype.pause = function () {};
   window.HTMLMediaElement.prototype.load = function () {};
   window.HTMLMediaElement.prototype.play = async function () {};
@@ -34,6 +36,8 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
       return { ok: true, status: 200 };
     } else if (String(url).startsWith('/api/v2/uploads/') && String(url).endsWith('/complete')) data = { status: 'queued' };
     else if (url === '/api/v2/album-drafts') data = { id: albumId };
+    else if (url === `/api/v2/album-drafts/${albumId}/cover`) return { ok: true, status: 200 };
+    else if (url === `/api/v2/shared-albums/${albumId}/cover`) return { ok: true, status: 200, headers: { get: () => 'image/jpeg' }, blob: async () => new window.Blob(['image'], { type: 'image/jpeg' }) };
     else if (url === `/api/v2/album-drafts/${albumId}/access`) data = { ok: true };
     else if (url === `/api/v2/album-drafts/${albumId}/access/${trackId}`) data = { ok: true };
     else if (url === `/api/v2/shared-albums/${albumId}`) data = { id: albumId, title: '<img src=x onerror=alert(1)>', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: '<script>bad()</script>' }] };
@@ -62,6 +66,7 @@ test('private listener signs in, opens invitation and plays only after a fresh m
     assert.equal(f.document.getElementById('login-form').elements.password.value, '');
     assert.equal(f.document.getElementById('album-title').textContent, '<img src=x onerror=alert(1)>');
     assert.equal(f.document.querySelector('#album-title img'), null, 'untrusted album title is text, not markup');
+    assert.equal(f.document.getElementById('album-cover').hidden, false);
     assert.match(f.document.querySelector('#tracks button').textContent, /<script>bad/);
     assert.equal(f.document.querySelector('#tracks script'), null);
     assert.deepEqual(f.calls.slice(0, 3).map(call => call.url), ['/api/v2/auth/login', '/api/v2/auth/logout', `/api/v2/shared-albums/${albumId}`]);
@@ -109,6 +114,7 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist';
     form.elements.recipient.value = trackId; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' }), new f.window.File(['two'], 'two.mp3', { type: 'audio/mpeg' })] });
+    Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
     await tick(); await tick(); await tick();
     assert.match(f.document.getElementById('status').textContent, /Не удалось передать файл/);
@@ -121,6 +127,7 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     const intents = f.calls.filter(call => call.url === '/api/v2/uploads' && JSON.parse(call.options.body).title === 'two');
     assert.equal(intents.length, 2);
     assert.equal(intents[0].options.headers['Idempotency-Key'], intents[1].options.headers['Idempotency-Key']);
+    assert.equal(f.calls.find(call => call.url === `/api/v2/album-drafts/${albumId}/cover`).options.method, 'PUT');
     const grant = f.calls.find(call => call.url === `/api/v2/album-drafts/${albumId}/access`);
     assert.deepEqual(JSON.parse(grant.options.body), { recipientId: trackId, rightsConfirmed: true, durationDays: 30 });
     assert.equal(f.document.getElementById('share-result').hidden, false);

@@ -7,6 +7,7 @@ let selection = 0;
 let currentUser = null;
 let uploadState = null;
 let uploading = false;
+let coverObjectUrl = null;
 const status = message => { $('status').textContent = message; };
 function secureUrl(url) {
   return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
@@ -37,6 +38,8 @@ function clearAlbum() {
   audio.pause(); audio.removeAttribute('src'); audio.load();
   $('album-content').hidden = true;
   $('tracks').replaceChildren();
+  if (coverObjectUrl) { URL.revokeObjectURL(coverObjectUrl); coverObjectUrl = null; }
+  $('album-cover').removeAttribute('src'); $('album-cover').hidden = true;
   $('album-title').textContent = '';
   $('album-artist').textContent = '';
   $('now-playing').textContent = 'Выберите трек';
@@ -98,12 +101,24 @@ async function openAlbum(id) {
       li.append(button); $('tracks').append(li);
     }
     $('album-content').hidden = false;
+    void loadCover(album.id, currentSelection);
     status('');
   } catch (error) {
     if (currentSelection !== selection) return;
     status(error.message || 'Не удалось открыть альбом.');
     if (error.status === 401) signOut();
   }
+}
+
+async function loadCover(albumId, currentSelection) {
+  try {
+    const response = await fetch(`/api/v2/shared-albums/${encodeURIComponent(albumId)}/cover`, { headers: { authorization: `Bearer ${accessToken}` }, cache: 'no-store', credentials: 'omit' });
+    if (!response.ok || !/^image\/jpeg(?:;|$)/i.test(response.headers.get('content-type') || '')) return;
+    const blob = await response.blob();
+    if (currentSelection !== selection) return;
+    coverObjectUrl = URL.createObjectURL(blob);
+    $('album-cover').src = coverObjectUrl; $('album-cover').hidden = false;
+  } catch { /* Keep the clearly labelled placeholder if cover fetch fails. */ }
 }
 
 $('login-form').addEventListener('submit', async event => {
@@ -173,9 +188,12 @@ $('upload-form').addEventListener('submit', async event => {
       const artist = form.elements.artist.value.trim();
       const recipient = form.elements.recipient.value.trim();
       const files = Array.from(form.elements.files.files);
+      const cover = form.elements.cover.files[0];
+      const coverType = cover?.type || ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' })[cover?.name.split('.').pop().toLowerCase()];
       if (!title || title.length > 300 || !artist || artist.length > 120 || !UUID.test(recipient) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название, исполнителя, ID слушателя, подтвердите права и выберите от 1 до 100 файлов.');
+      if (!cover || cover.size < 1 || cover.size > 8 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(coverType)) throw new Error('Выберите обложку PNG, JPEG или WebP до 8 МиБ.');
       if (recipient.toLowerCase() === currentUser.id.toLowerCase()) throw new Error('Нужен ID другого аккаунта.');
-      uploadState = { title, artist, recipient, items: files.map(describeFile), draft: null, draftAttempted: false };
+      uploadState = { title, artist, recipient, cover, coverType, coverComplete: false, items: files.map(describeFile), draft: null, draftAttempted: false };
       freezeUploadForm(true); updateProgress(uploadState);
     }
     const state = uploadState;
@@ -206,6 +224,12 @@ $('upload-form').addEventListener('submit', async event => {
       status('Создаём черновик альбома…');
       state.draftAttempted = true;
       state.draft = await request('/api/v2/album-drafts', { method: 'POST', body: { title: state.title, artistDisplay: state.artist, trackIds: state.items.map(item => item.trackId) } });
+    }
+    if (!state.coverComplete) {
+      status('Сохраняем обложку…');
+      const coverResponse = await fetch(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/cover`, { method: 'PUT', headers: { authorization: `Bearer ${accessToken}`, 'content-type': state.coverType }, body: state.cover, credentials: 'omit', cache: 'no-store' });
+      if (!coverResponse.ok) throw new Error(coverResponse.status === 413 ? 'Обложка превышает доступную квоту или размер.' : 'Не удалось сохранить обложку. Проверьте файл и повторите.');
+      state.coverComplete = true;
     }
     status('Предоставляем доступ…');
     await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientId: state.recipient, rightsConfirmed: true, durationDays: 30 } });

@@ -366,6 +366,15 @@ export const PLATFORM_OPENAPI = {
         responses: { 200: { description: 'Draft deleted.', content: { 'application/json': { schema: { type: 'object', required: ['ok'], properties: { ok: { const: true } } } } } }, 400: { description: 'Invalid ID.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or draft not found.' } },
       },
     },
+    '/api/v2/album-drafts/{id}/cover': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      put: { operationId: 'putPrivateAlbumCover', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Owner sends a PNG, JPEG or WebP (max 8 MiB); server decodes and stores a bounded, metadata-stripped JPEG in private storage, charged to quota.', requestBody: { required: true, content: { 'image/png': { schema: { type: 'string', format: 'binary' } }, 'image/jpeg': { schema: { type: 'string', format: 'binary' } }, 'image/webp': { schema: { type: 'string', format: 'binary' } } } }, responses: { 200: { description: 'Private cover stored.', content: { 'application/json': { schema: { type: 'object', required: ['contentType', 'sizeBytes'], properties: { contentType: { const: 'image/jpeg' }, sizeBytes: { type: 'integer' } } } } } }, 400: { description: 'Invalid image.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album not found.' }, 413: { description: 'Input or storage quota exceeded.' } } },
+      get: { operationId: 'getPrivateAlbumCover', security: [{ bearerAuth: [] }], responses: { 200: { description: 'Owner-only JPEG.', content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or cover unavailable.' } } },
+    },
+    '/api/v2/shared-albums/{id}/cover': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: { operationId: 'getAccountSharedAlbumCover', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Returns cover only for a granted account while the entire album is eligible.', responses: { 200: { description: 'Private JPEG.', content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or cover unavailable.' } } },
+    },
     '/api/v2/album-drafts/{id}/access': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       post: {
@@ -883,7 +892,7 @@ function rateLimitErrorResponse(description, { retryAfter = false } = {}) {
 
 for (const [path, pathItem] of Object.entries(PLATFORM_OPENAPI.paths)) {
   if (path === '/api/v2/health' || path === '/api/v2/openapi.json') continue;
-  for (const method of ['get', 'post', 'patch', 'delete']) {
+  for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
     const operation = pathItem[method];
     if (!operation) continue;
     operation.responses ??= {};

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
+import { putPrivateAlbumCover, getPrivateAlbumCover, getAccountSharedAlbumCover } from './album-cover-storage.js';
 import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, createAccountSharedAlbumMediaUrl } from './album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
@@ -39,6 +40,8 @@ import {
 
 const MAX_JSON_BYTES = 16 * 1024;
 const MAX_EVENT_JSON_BYTES = 256 * 1024;
+const MAX_COVER_BYTES = 8 * 1024 * 1024;
+const ALBUM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FAMILY_ASSETS = new Map([
   ['/family', ['index.html', 'text/html; charset=utf-8']],
   ['/family/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
@@ -188,6 +191,19 @@ async function readJson(req, maxBytes = MAX_JSON_BYTES) {
 }
 
 /** @param {import('node:http').IncomingMessage} req */
+async function readCoverBytes(req) {
+  const declared = Number(req.headers['content-length'] || 0);
+  if (!Number.isSafeInteger(declared) || declared < 0 || declared > MAX_COVER_BYTES) throw new PlatformAuthError('request_too_large', 413, 'Cover is too large.');
+  const chunks = []; let size = 0;
+  for await (const chunk of req) {
+    const part = Buffer.from(chunk); size += part.length;
+    if (size > MAX_COVER_BYTES) throw new PlatformAuthError('request_too_large', 413, 'Cover is too large.');
+    chunks.push(part);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+/** @param {import('node:http').IncomingMessage} req */
 function bearerToken(req) {
   const header = String(req.headers.authorization || '');
   const match = /^Bearer\s+([^\s]+)$/i.exec(header);
@@ -270,6 +286,8 @@ async function handleRequest(req, res, context) {
     return;
   }
   const pathname = url.pathname;
+  const albumCoverMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/cover$/.exec(pathname);
+  const sharedAlbumCoverMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/cover$/.exec(pathname);
   const albumGrantMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access$/.exec(pathname);
   const albumRevokeMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access\/([^/]+)$/.exec(pathname);
   const sharedAlbumMediaMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/tracks\/([^/]+)\/media$/.exec(pathname);
@@ -287,6 +305,8 @@ async function handleRequest(req, res, context) {
   const playbackSessionRevokeMatch = /^\/api\/v2\/playback\/sessions\/([^/]+)\/revoke$/.exec(pathname);
   try {
     const methods = ROUTE_METHODS.get(pathname)
+      || (albumCoverMatch ? ['GET', 'PUT'] : undefined)
+      || (sharedAlbumCoverMatch ? ['GET'] : undefined)
       || (albumGrantMatch ? ['POST'] : undefined)
       || (albumRevokeMatch ? ['DELETE'] : undefined)
       || (sharedAlbumMediaMatch || sharedAlbumMatch ? ['GET'] : undefined)
@@ -321,7 +341,7 @@ async function handleRequest(req, res, context) {
       const [file, contentType] = FAMILY_ASSETS.get(pathname);
       const content = await readFile(new URL(`./family-web/${file}`, import.meta.url));
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*; media-src 'self' https: http:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+      res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* http://[::1]:*; media-src 'self' https: http:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
       res.setHeader('X-Frame-Options', 'DENY');
       res.statusCode = 200;
       res.end(content);
@@ -426,6 +446,26 @@ async function handleRequest(req, res, context) {
       assertAllowedFields(body, ['stageName', 'bio', 'links', 'offerVersion', 'rightsConfirmed']);
       const profile = await createArtistProfile(pool, user.id, body);
       sendJson(res, 201, profile);
+      return;
+    }
+    if (albumCoverMatch || sharedAlbumCoverMatch) {
+      if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      if (albumCoverMatch && method === 'PUT') {
+        // Check ownership before buffering or invoking a decoder.
+        if (!ALBUM_ID.test(albumCoverMatch[1])) throw new PlatformAuthError('not_found', 404, 'Album or cover not found.');
+        const owned = await pool.query('SELECT id FROM album_drafts WHERE id=$1 AND owner_id=$2', [albumCoverMatch[1], actor.id]);
+        if (!owned.rows.length) throw new PlatformAuthError('not_found', 404, 'Album or cover not found.');
+        const contentType = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+        const bytes = await readCoverBytes(req);
+        sendJson(res, 200, await putPrivateAlbumCover(pool, actor, albumCoverMatch[1], bytes, contentType));
+      } else {
+        const bytes = albumCoverMatch
+          ? await getPrivateAlbumCover(pool, actor, albumCoverMatch[1])
+          : await getAccountSharedAlbumCover(pool, actor, sharedAlbumCoverMatch[1]);
+        res.setHeader('Content-Type', 'image/jpeg');
+        res.statusCode = 200; res.end(bytes);
+      }
       return;
     }
     if (albumGrantMatch || albumRevokeMatch || sharedAlbumMediaMatch || sharedAlbumMatch) {

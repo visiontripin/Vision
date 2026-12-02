@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { JSDOM } from 'jsdom';
+import sharp from 'sharp';
 import { grantAlbumAccountAccess, getAccountSharedAlbum } from '../src/platform/album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft } from '../src/platform/albums.js';
 import { createPlatformPool } from '../src/platform/postgres.js';
@@ -65,6 +66,10 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const draft = created.data;
     assert.equal(draft.visibility, 'private');
     assert.equal(draft.tracks[0].id, trackId);
+    const firstCover = await sharp({ create: { width: 25, height: 25, channels: 3, background: '#334455' } }).png().toBuffer();
+    const putCover = await fetch(`${base}/api/v2/album-drafts/${draft.id}/cover`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'image/png' }, body: firstCover });
+    assert.equal(putCover.status, 200);
+
     const second = await request('/api/v2/auth/register', { method: 'POST', body: { email: `other-${suffix}@example.test`, password: 'synthetic integration password 123!', displayName: 'Other listener' } });
     assert.equal(second.status, 201);
     const listener = { id: second.data.user.id };
@@ -78,6 +83,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal((await request(accessPath, { method: 'POST', token, body: accountGrant })).status, 200);
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
     assert.equal((await request(sharedPath, { token: second.data.accessToken })).status, 404);
+    assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
     assert.equal((await request(privateMediaPath, { token: second.data.accessToken })).status, 404);
 
 
@@ -141,6 +147,10 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal(result.fingerprint, 'not_configured');
     assert.equal((await request(sharedPath)).status, 401);
     assert.equal((await request(sharedPath, { token })).status, 404);
+    const sharedCover = await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } });
+    assert.equal(sharedCover.status, 200);
+    assert.equal((await sharp(Buffer.from(await sharedCover.arrayBuffer())).metadata()).format, 'jpeg');
+    assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${token}` } })).status, 404);
     const sharedHttp = await request(sharedPath, { token: second.data.accessToken });
     assert.equal(sharedHttp.status, 200);
     assert.equal(sharedHttp.data.tracks[0].id, trackId);
@@ -207,6 +217,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
     assert.equal((await request(privateMediaPath, { token: second.data.accessToken })).status, 404);
     assert.equal((await request(sharedPath, { token: second.data.accessToken })).status, 404);
+    assert.equal((await fetch(`${base}${sharedPath}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
     // Signed S3 URLs cannot be retroactively revoked; this limitation is documented.
     assert.equal((await fetch(privateMedia.data.url, { headers: { range: 'bytes=0-31' } })).status, 206);
 
@@ -276,6 +287,8 @@ test('live services: user registration, signed upload, real ingest, moderation a
       form.elements.artist.value = `Fixture ${suffix}`;
       form.elements.recipient.value = listener.id;
       form.elements.rights.checked = true;
+      const coverPng = await sharp({ create: { width: 24, height: 24, channels: 3, background: '#123456' } }).png().toBuffer();
+      Object.defineProperty(form.elements.cover, 'files', { value: [new win.File([coverPng], 'cover.png', { type: 'image/png' })] });
       Object.defineProperty(form.elements.files, 'files', { value: [new win.File([audio], 'first.mp3', { type: 'audio/mpeg' }), new win.File([audio], 'second.mp3', { type: 'audio/mpeg' })] });
       form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
       await waitFor(() => !win.document.getElementById('share-result').hidden);
@@ -284,6 +297,10 @@ test('live services: user registration, signed upload, real ingest, moderation a
       const createdAlbum = await request(`/api/v2/album-drafts/${createdId}`, { token });
       assert.equal(createdAlbum.status, 200);
       assert.deepEqual(createdAlbum.data.tracks.map(t => t.position), [1, 2]);
+      const cover = await fetch(`${base}/api/v2/album-drafts/${createdId}/cover`, { headers: { authorization: `Bearer ${token}` } });
+      assert.equal(cover.status, 200);
+      assert.equal((await sharp(Buffer.from(await cover.arrayBuffer())).metadata()).format, 'jpeg');
+      assert.equal((await fetch(`${base}/api/v2/album-drafts/${createdId}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
       await assert.rejects(getAccountSharedAlbum(pool, listener, createdId), error => error.code === 'not_found', 'unprocessed album must not be accessible yet');
     } finally { ownerDom.window.close(); }
 

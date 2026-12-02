@@ -65,7 +65,7 @@ export async function getAccountSharedAlbum(pool, actor, albumId) {
 }
 
 // Keep the checks identical for metadata and media issuance.
-const SHARED_ALBUM_QUERY = `
+export const SHARED_ALBUM_QUERY = `
     SELECT d.id, d.title, d.artist_display,
       json_agg(json_build_object('id', t.id, 'position', dt.position, 'title', t.title) ORDER BY dt.position) AS tracks,
       bool_and(t.status = 'quarantine' AND t.visibility = 'private'
