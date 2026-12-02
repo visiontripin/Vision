@@ -143,6 +143,11 @@ jobs:
             echo "::error title=Platform integration test details::${details}"
             exit "$status"
           fi
+      - name: Install FFmpeg for live ingest test
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          ffmpeg -version | head -n 1
       - name: Live synthetic user upload and moderation pipeline
         shell: bash
         run: |
