@@ -79,7 +79,7 @@ describe('isolated v2 platform HTTP API', () => {
       assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
       assert.equal(page.headers.get('cache-control'), 'no-store');
       assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
-      assert.match(await page.text(), /ЧАСТНОЕ ПРОСЛУШИВАНИЕ/);
+      assert.match(await page.text(), /ЧАСТНАЯ БИБЛИОТЕКА/);
       const js = await fetch(base + '/family/app.mjs');
       assert.equal(js.status, 200); assert.match(js.headers.get('content-type'), /javascript/);
       const css = await fetch(base + '/family/style.css');
