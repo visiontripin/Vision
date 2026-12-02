@@ -28,6 +28,10 @@ const STATIC_ROUTES = new Set([
 
 /** @type {Array<[RegExp, string]>} */
 const DYNAMIC_ROUTES = [
+  [/^\/api\/v2\/album-drafts\/[^/]+\/access$/, '/api/v2/album-drafts/{id}/access'],
+  [/^\/api\/v2\/album-drafts\/[^/]+\/access\/[^/]+$/, '/api/v2/album-drafts/{id}/access/{recipientId}'],
+  [/^\/api\/v2\/shared-albums\/[^/]+\/tracks\/[^/]+\/media$/, '/api/v2/shared-albums/{id}/tracks/{trackId}/media'],
+  [/^\/api\/v2\/shared-albums\/[^/]+$/, '/api/v2/shared-albums/{id}'],
   [/^\/api\/v2\/album-drafts\/[^/]+$/, '/api/v2/album-drafts/{id}'],
   [/^\/api\/v2\/tracks\/[^/]+\/publish$/, '/api/v2/tracks/{id}/publish'],
   [/^\/api\/v2\/tracks\/[^/]+\/media$/, '/api/v2/tracks/{id}/media'],

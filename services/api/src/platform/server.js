@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, createAccountSharedAlbumMediaUrl } from './album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
@@ -259,6 +260,10 @@ async function handleRequest(req, res, context) {
     return;
   }
   const pathname = url.pathname;
+  const albumGrantMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access$/.exec(pathname);
+  const albumRevokeMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access\/([^/]+)$/.exec(pathname);
+  const sharedAlbumMediaMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/tracks\/([^/]+)\/media$/.exec(pathname);
+  const sharedAlbumMatch = /^\/api\/v2\/shared-albums\/([^/]+)$/.exec(pathname);
   const albumDraftMatch = /^\/api\/v2\/album-drafts\/([^/]+)$/.exec(pathname);
   const trackPublishMatch = /^\/api\/v2\/tracks\/([^/]+)\/publish$/.exec(pathname);
   const trackMediaMatch = /^\/api\/v2\/tracks\/([^/]+)\/media$/.exec(pathname);
@@ -272,6 +277,9 @@ async function handleRequest(req, res, context) {
   const playbackSessionRevokeMatch = /^\/api\/v2\/playback\/sessions\/([^/]+)\/revoke$/.exec(pathname);
   try {
     const methods = ROUTE_METHODS.get(pathname)
+      || (albumGrantMatch ? ['POST'] : undefined)
+      || (albumRevokeMatch ? ['DELETE'] : undefined)
+      || (sharedAlbumMediaMatch || sharedAlbumMatch ? ['GET'] : undefined)
       || (albumDraftMatch ? ['GET', 'DELETE'] : undefined)
       || (trackPublishMatch ? ['POST'] : undefined)
       || (playbackSessionRevokeMatch ? ['POST'] : undefined)
@@ -397,6 +405,23 @@ async function handleRequest(req, res, context) {
       assertAllowedFields(body, ['stageName', 'bio', 'links', 'offerVersion', 'rightsConfirmed']);
       const profile = await createArtistProfile(pool, user.id, body);
       sendJson(res, 201, profile);
+      return;
+    }
+    if (albumGrantMatch || albumRevokeMatch || sharedAlbumMediaMatch || sharedAlbumMatch) {
+      if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      if (albumGrantMatch) {
+        const body = await readJson(req);
+        assertAllowedFields(body, ['recipientId', 'rightsConfirmed', 'durationDays']);
+        sendJson(res, 200, await grantAlbumAccountAccess(pool, actor, albumGrantMatch[1], body));
+      } else if (albumRevokeMatch) {
+        await revokeAlbumAccountAccess(pool, actor, albumRevokeMatch[1], albumRevokeMatch[2]);
+        sendJson(res, 200, { ok: true });
+      } else if (sharedAlbumMediaMatch) {
+        sendJson(res, 200, await createAccountSharedAlbumMediaUrl(pool, actor, sharedAlbumMediaMatch[1], sharedAlbumMediaMatch[2], { storage, codec: url.searchParams.get('codec') || 'auto' }));
+      } else if (sharedAlbumMatch) {
+        sendJson(res, 200, await getAccountSharedAlbum(pool, actor, sharedAlbumMatch[1]));
+      }
       return;
     }
     if (pathname === '/api/v2/album-drafts' || albumDraftMatch) {

@@ -1,5 +1,5 @@
 // @ts-check
-// Experimental internal account grants: no HTTP endpoints or media URLs.
+// Experimental named-account album grants; deployment remains disabled.
 import { PlatformAuthError } from './auth-crypto.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -15,7 +15,7 @@ function validId(id) { return typeof id === 'string' && UUID.test(id); }
 
 /**
  * Grant a specific existing active account temporary access; this does not
- * publish a track, create a link, or allow a recipient to access media yet.
+ * publish a track or create a public link.
  * @param {import('pg').Pool} pool
  * @param {{id: string}|null} actor
  * @param {unknown} albumId
@@ -52,15 +52,20 @@ export async function revokeAlbumAccountAccess(pool, actor, albumId, recipientId
 }
 
 /**
- * Internal preview only; checks the named account, expiry, claims and complete
- * processing on every call. No media URL is returned. A future media endpoint
- * must repeat these checks at issuance and address short-lived URL revocation.
+ * Shared metadata checks the account, expiry, claims and processing on every call.
  * @param {import('pg').Pool} pool @param {{id: string}|null} actor @param {unknown} albumId
  */
 export async function getAccountSharedAlbum(pool, actor, albumId) {
   requireActor(actor);
   if (!validId(albumId)) throw notFound();
-  const result = await pool.query(`
+  const result = await pool.query(SHARED_ALBUM_QUERY, [albumId, actor.id]);
+  const row = result.rows[0];
+  if (!row || !row.all_ready) throw notFound();
+  return { id: row.id, title: row.title, artistDisplay: row.artist_display, tracks: row.tracks };
+}
+
+// Keep the checks identical for metadata and media issuance.
+const SHARED_ALBUM_QUERY = `
     SELECT d.id, d.title, d.artist_display,
       json_agg(json_build_object('id', t.id, 'position', dt.position, 'title', t.title) ORDER BY dt.position) AS tracks,
       bool_and(t.status = 'quarantine' AND t.visibility = 'private'
@@ -77,8 +82,32 @@ export async function getAccountSharedAlbum(pool, actor, albumId) {
     JOIN tracks t ON t.id = dt.track_id AND t.owner_id = dt.owner_id
     WHERE d.id = $1 AND g.recipient_id = $2 AND g.revoked_at IS NULL AND g.expires_at > now()
     GROUP BY d.id
-  `, [albumId, actor.id]);
-  const row = result.rows[0];
-  if (!row || !row.all_ready) throw notFound();
-  return { id: row.id, title: row.title, artistDisplay: row.artist_display, tracks: row.tracks };
+  `;
+
+/**
+ * Issue a short-lived URL only for an eligible processed variant in this album.
+ * Revoking a grant stops new issuance but cannot invalidate an already-issued
+ * S3 URL or bytes already received. Never log or store the returned URL.
+ * @param {import('pg').Pool} pool @param {{id: string}|null} actor
+ * @param {unknown} albumId @param {unknown} trackId
+ * @param {{storage?: import('./storage.js').PlatformStorage, codec?: string}} [options]
+ */
+export async function createAccountSharedAlbumMediaUrl(pool, actor, albumId, trackId, { storage, codec = 'auto' } = {}) {
+  requireActor(actor);
+  if (!validId(albumId) || !validId(trackId)) throw notFound();
+  if (!['auto', 'aac', 'opus'].includes(codec)) throw invalid('codec must be auto, aac or opus.');
+  if (!storage) throw new PlatformAuthError('storage_unavailable', 503, 'Private media storage is not configured.');
+  const result = await pool.query(`WITH shared AS (${SHARED_ALBUM_QUERY})
+    SELECT m.object_key, m.content_type, tv.codec
+    FROM shared s JOIN album_draft_tracks dt ON dt.album_id = s.id AND dt.track_id = $3
+    JOIN track_variants tv ON tv.track_id = dt.track_id
+    JOIN media_objects m ON m.id = tv.media_object_id AND m.track_id = dt.track_id
+    WHERE s.all_ready AND m.lifecycle_state = 'quarantine' AND tv.codec IN ('aac', 'opus')
+      AND ($4 = 'auto' OR tv.codec = $4)
+    ORDER BY CASE tv.codec WHEN 'aac' THEN 0 ELSE 1 END, m.created_at DESC, m.id DESC LIMIT 1`, [albumId, actor.id, trackId, codec]);
+  if (!result.rows.length) throw notFound();
+  const media = result.rows[0];
+  const expiresInSeconds = 60;
+  const url = await storage.createDownloadUrl({ key: media.object_key, contentType: media.content_type, expiresInSeconds });
+  return { trackId, codec: media.codec, contentType: media.content_type, url, expiresInSeconds, cacheControl: 'private, no-store' };
 }

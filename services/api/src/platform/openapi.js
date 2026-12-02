@@ -366,6 +366,40 @@ export const PLATFORM_OPENAPI = {
         responses: { 200: { description: 'Draft deleted.', content: { 'application/json': { schema: { type: 'object', required: ['ok'], properties: { ok: { const: true } } } } } }, 400: { description: 'Invalid ID.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or draft not found.' } },
       },
     },
+    '/api/v2/album-drafts/{id}/access': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      post: {
+        operationId: 'grantPrivateAlbumAccountAccess', security: [{ bearerAuth: [] }],
+        description: 'Experimental and disabled by default. Owner grants an existing active account temporary access after confirming rights; no public publication.',
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumAccountGrantRequest' } } } },
+        responses: { 200: { description: 'Access granted or renewed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumAccountGrant' } } } }, 400: { description: 'Invalid input or rights not confirmed.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled, album or account not found.' } },
+      },
+    },
+    '/api/v2/album-drafts/{id}/access/{recipientId}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'recipientId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      delete: {
+        operationId: 'revokePrivateAlbumAccountAccess', security: [{ bearerAuth: [] }],
+        description: 'Experimental owner-only revocation. Already issued media URLs remain valid for up to 60 seconds; bytes already received cannot be recalled.',
+        responses: { 200: { description: 'Access revoked.' }, 400: { description: 'Invalid identifier.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or access not found.' } },
+      },
+    },
+    '/api/v2/shared-albums/{id}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: {
+        operationId: 'getAccountSharedAlbum', security: [{ bearerAuth: [] }],
+        description: 'Experimental, disabled by default. The specifically granted active account may read metadata only when the entire private album is processed and eligible.',
+        responses: { 200: { description: 'Shared album metadata.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AccountSharedAlbum' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album unavailable.' } },
+      },
+    },
+    '/api/v2/shared-albums/{id}/tracks/{trackId}/media': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'trackId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: {
+        operationId: 'getAccountSharedAlbumMedia', security: [{ bearerAuth: [] }],
+        description: 'Experimental, disabled by default. Rechecks the entire album and grants a short-lived URL for its processed AAC/Opus variant. Revocation does not invalidate a URL already issued; it remains usable for up to 60 seconds.',
+        parameters: [{ name: 'codec', in: 'query', schema: { type: 'string', enum: ['auto', 'aac', 'opus'], default: 'auto' } }],
+        responses: { 200: { description: 'Short-lived private media URL.', content: { 'application/json': { schema: { $ref: '#/components/schemas/TrackMediaResponse' } } } }, 400: { description: 'Invalid codec.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album or media unavailable.' }, 503: { description: 'Storage is unavailable.' } },
+      },
+    },
     '/api/v2/uploads': {
       post: {
         operationId: 'createUploadIntent', security: [{ bearerAuth: [] }],
@@ -454,6 +488,9 @@ export const PLATFORM_OPENAPI = {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'VisionAccessToken' },
     },
     schemas: {
+      AlbumAccountGrantRequest: { type: 'object', additionalProperties: false, required: ['recipientId', 'rightsConfirmed', 'durationDays'], properties: { recipientId: { type: 'string', format: 'uuid' }, rightsConfirmed: { const: true }, durationDays: { type: 'integer', minimum: 1, maximum: 30 } } },
+      AlbumAccountGrant: { type: 'object', required: ['albumId', 'recipientId', 'rightsConfirmedAt', 'expiresAt'], properties: { albumId: { type: 'string', format: 'uuid' }, recipientId: { type: 'string', format: 'uuid' }, rightsConfirmedAt: { type: 'string', format: 'date-time' }, expiresAt: { type: 'string', format: 'date-time' } } },
+      AccountSharedAlbum: { type: 'object', required: ['id', 'title', 'artistDisplay', 'tracks'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, tracks: { type: 'array', items: { type: 'object', required: ['id', 'position', 'title'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer' }, title: { type: 'string' } } } } } },
       AlbumDraftPage: {
         type: 'object', required: ['items', 'nextCursor'], properties: {
           items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' } } } },
