@@ -46,7 +46,7 @@ function run(program, args, cwd, env) {
   if (result.status !== 0) throw new Error(`${program} exited with status ${result.status ?? 'unknown'}`);
 }
 
-export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
+export async function rehearsal(backupPath, { prepareOnly = false, syntheticStorage = false } = {}) {
   const sourceEnv = path.join(ROOT, '.env.platform.local');
   if (!existsSync(sourceEnv)) throw new Error('Local settings are missing. Run the local stack first.');
   if (!backupPath || !path.isAbsolute(backupPath)) throw new Error('Select an absolute backup folder path.');
@@ -95,12 +95,26 @@ export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
     run(process.execPath, [script, 'up'], temp, env);
     run(process.execPath, [script, 'restore', backupPath, '--confirm'], temp, env);
     run(process.execPath, [script, 'up'], temp, env);
+    let expectedManifest = manifest;
+    if (syntheticStorage) {
+      // Added only to the fresh isolated project, never the original server or backup.
+      const key = 'media/12345678-1234-4234-8234-123456789012/22345678-1234-4234-8234-123456789012/32345678-1234-4234-8234-123456789012';
+      if (manifest.objects.files.some(object => object.key === key)) throw new Error('Synthetic fixture key already exists in the source; refusing to overwrite.');
+      console.log('Adding synthetic storage fixture to isolated project only.');
+      run('docker', [...composeArgs, 'exec', '-T', 'storage', 'sh', '-ec', `printf "vision isolated fixture" | mc pipe "local/$1/$2"`, 'sh', bucket, key], temp, env);
+      const fixtureBackup = path.join(temp, 'synthetic-fixture-backup');
+      run(process.execPath, [script, 'backup', fixtureBackup], temp, env);
+      expectedManifest = await verifyPlatformBackup(fixtureBackup, bucket, databaseName);
+      if (!expectedManifest.objects.files.some(object => object.key === key)) throw new Error('Synthetic fixture missing from backup.');
+      run(process.execPath, [script, 'restore', fixtureBackup, '--confirm'], temp, env);
+      run(process.execPath, [script, 'up'], temp, env);
+    }
     console.log('Comparing restored storage contents with the source backup...');
     const verificationBackup = path.join(temp, 'verification-backup');
     run(process.execPath, [script, 'backup', verificationBackup], temp, env);
     const restored = await verifyPlatformBackup(verificationBackup, bucket, databaseName);
     const normalize = objects => objects.files.map(({ key, sizeBytes, sha256 }) => ({ key, sizeBytes, sha256 })).sort((a, b) => a.key.localeCompare(b.key));
-    if (JSON.stringify(normalize(restored.objects)) !== JSON.stringify(normalize(manifest.objects))) {
+    if (JSON.stringify(normalize(restored.objects)) !== JSON.stringify(normalize(expectedManifest.objects))) {
       throw new Error('Restored storage objects do not match the original backup.');
     }
     console.log(`Restored storage verified: ${restored.objects.count} object(s) match source keys, sizes and hashes.`);
@@ -132,10 +146,10 @@ export async function rehearsal(backupPath, { prepareOnly = false } = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
-  if (args.length < 1 || args.length > 2 || (args[1] && args[1] !== '--prepare-only')) {
-    console.error('Usage: platform-local-rehearsal.mjs <backup-directory> [--prepare-only]');
+  if (args.length < 1 || args.length > 2 || (args[1] && !['--prepare-only', '--synthetic-storage'].includes(args[1]))) {
+    console.error('Usage: platform-local-rehearsal.mjs <backup-directory> [--prepare-only|--synthetic-storage]');
     process.exitCode = 2;
   } else {
-    rehearsal(args[0], { prepareOnly: args[1] === '--prepare-only' }).catch(error => { console.error(`Rehearsal failed: ${error.message}`); process.exitCode = 1; });
+    rehearsal(args[0], { prepareOnly: args[1] === '--prepare-only', syntheticStorage: args[1] === '--synthetic-storage' }).catch(error => { console.error(`Rehearsal failed: ${error.message}`); process.exitCode = 1; });
   }
 }

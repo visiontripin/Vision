@@ -49,7 +49,8 @@ internal sealed class ManagerForm : Form
         AddButton("Статус", async () => await RunCommand("status"));
         AddButton("Проверить API", async () => await CheckHealth());
         AddButton("Резервная копия", async () => await Backup());
-        AddButton("Проверить восстановление", async () => await RehearseRestore());
+        AddButton("Проверить восстановление", async () => await RehearseRestore(false));
+        AddButton("Тест восстановления с файлом", async () => await RehearseRestore(true));
         AddButton("Остановить", async () => await RunCommand("down"));
         AddButton("Очистить экран", () => { output.Clear(); return Task.CompletedTask; });
         Controls.Add(output); Controls.Add(buttons); Controls.Add(note);
@@ -106,7 +107,7 @@ internal sealed class ManagerForm : Form
         }
         else Write("Копия не подтверждена. Проверьте журнал и состояние сервисов.");
     }
-    private async Task RehearseRestore()
+    private async Task RehearseRestore(bool syntheticStorage)
     {
         using var picker = new FolderBrowserDialog { Description = "Выберите папку резервной копии, содержащую manifest.json", UseDescriptionForTitle = true };
         string backups = Path.Combine(root, "backups", "platform-v2");
@@ -119,11 +120,13 @@ internal sealed class ManagerForm : Form
         }
         var confirm = MessageBox.Show(this,
             "Проверка создаст отдельные временные контейнеры и данные Docker, восстановит туда выбранную копию, а затем удалит временный контур. " +
-            "Текущий сервер и его данные не должны измениться. Потребуется свободное место и несколько минут. Продолжить?",
+            "Текущий сервер и его данные не должны измениться. " +
+            (syntheticStorage ? "Во временный контур будет добавлен тестовый файл и выполнено ещё одно восстановление. " : "") +
+            "Потребуется свободное место и несколько минут. Продолжить?",
             "Изолированная проверка восстановления", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (confirm != DialogResult.Yes) return;
         Write("Проверка восстановления в изолированном контуре. Не закрывайте программу и Docker Desktop...");
-        bool ok = await RunCommand("rehearsal", "platform-local-rehearsal.mjs", picker.SelectedPath);
+        bool ok = await RunCommand("rehearsal", "platform-local-rehearsal.mjs", picker.SelectedPath, syntheticStorage ? "--synthetic-storage" : null);
         Write(ok ? "Изолированная проверка завершена. Это не проверка публичного сервиса." : "Проверка не завершена. Проверьте журнал; исходную копию не удаляйте.");
     }
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -135,7 +138,7 @@ internal sealed class ManagerForm : Form
         }
         base.OnFormClosing(e);
     }
-    private async Task<bool> RunCommand(string command, string scriptName = "platform-local.mjs", string? argument = null)
+    private async Task<bool> RunCommand(string command, string scriptName = "platform-local.mjs", string? argument = null, string? option = null)
     {
         string node = Path.Combine(root, "runtime", "node.exe");
         string script = Path.Combine(root, "scripts", scriptName);
@@ -144,6 +147,7 @@ internal sealed class ManagerForm : Form
         info.ArgumentList.Add(script);
         if (argument is null) info.ArgumentList.Add(command);
         else info.ArgumentList.Add(argument);
+        if (option is not null) info.ArgumentList.Add(option);
         using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
