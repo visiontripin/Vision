@@ -126,7 +126,7 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     await login(f);
     const form = f.document.getElementById('upload-form');
     form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist';
-    form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' }), new f.window.File(['two'], 'two.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -143,12 +143,13 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     assert.equal(intents[0].options.headers['Idempotency-Key'], intents[1].options.headers['Idempotency-Key']);
     assert.equal(f.calls.find(call => call.url === `/api/v2/album-drafts/${albumId}/cover`).options.method, 'PUT');
     const grant = f.calls.find(call => call.url === `/api/v2/album-drafts/${albumId}/access`);
-    assert.deepEqual(JSON.parse(grant.options.body), { recipientId: trackId, rightsConfirmed: true, durationDays: 30 });
+    assert.deepEqual(JSON.parse(grant.options.body), { recipientEmail: 'listener@example.test', rightsConfirmed: true, durationDays: 30 });
     assert.equal(f.document.getElementById('share-result').hidden, false);
     assert.equal(f.document.getElementById('share-link').value, `https://private.test/family?album=${albumId}`);
     assert.equal(f.calls.find(call => call.url === '/api/v2/uploads/upload-one/content').options.headers.authorization, 'Bearer access-secret');
     f.document.getElementById('revoke-link').click(); await tick();
     assert.equal(f.calls.at(-1).options.method, 'DELETE');
+    assert.deepEqual(JSON.parse(f.calls.at(-1).options.body), { recipientEmail: 'listener@example.test' });
     assert.equal(f.document.getElementById('share-result').hidden, true);
   } finally { f.close(); }
 });
@@ -193,7 +194,7 @@ test('upload respects a server rate limit and retries the same intent safely', a
     f.window.setTimeout = callback => { queueMicrotask(callback); return 1; };
     await login(f);
     const form = f.document.getElementById('upload-form');
-    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -219,7 +220,7 @@ test('owner can recover an album, grant and revoke access after signing in again
     f.document.getElementById('more-drafts').click(); await tick(); await tick();
     assert.equal(form.elements.albumId.options.length, 3);
     assert.equal(f.document.getElementById('more-drafts').hidden, true);
-    form.elements.albumId.value = albumId; form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    form.elements.albumId.value = albumId; form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
     await tick(); await tick();
     assert.equal(f.document.getElementById('draft-share-link').value, `https://private.test/family?album=${albumId}`);
@@ -272,7 +273,7 @@ test('Pages album upload sends audio, cover and bearer credentials to pinned bac
   try {
     await login(f);
     const form = f.document.getElementById('upload-form');
-    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -334,5 +335,19 @@ test('automatic next track stops when album access is revoked', async () => {
     const calls = f.calls.length;
     f.document.getElementById('audio').dispatchEvent(new f.window.Event('ended')); await tick();
     assert.equal(f.calls.length, calls);
+  } finally { f.close(); }
+});
+
+
+test('family interface uses email instead of exposing account and album identifiers', async () => {
+  const f = fixture();
+  try {
+    await login(f);
+    assert.equal(f.document.getElementById('album-form').hidden, true);
+    assert.equal(f.document.querySelector('.account-id').hidden, true);
+    assert.equal(f.document.querySelector('#upload-form [name=recipient]').type, 'email');
+    assert.equal(f.document.querySelector('#draft-access-form [name=recipient]').type, 'email');
+    f.document.getElementById('nav-upload').click();
+    assert.equal(f.document.getElementById('upload-panel').open, true);
   } finally { f.close(); }
 });

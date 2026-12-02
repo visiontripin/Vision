@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
-import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl } from '../src/platform/album-account-access.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, revokeAlbumAccessByEmail, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl } from '../src/platform/album-account-access.js';
 import { createPrivateAlbumDraft } from '../src/platform/albums.js';
 
 test('named-account album grants require rights, reject strangers, expiry, claims and unprocessed media', async () => {
@@ -15,6 +15,8 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     await runPlatformMigrations(pool);
     const people = (await pool.query("INSERT INTO users (display_name) VALUES ('Owner'), ('Listener'), ('Stranger') RETURNING id")).rows;
     const [owner, listener, stranger] = people;
+    await pool.query("UPDATE users SET email='listener@example.test' WHERE id=$1", [listener.id]);
+    await pool.query("UPDATE users SET email='owner@example.test' WHERE id=$1", [owner.id]);
     const trackId = (await pool.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'First', 'Artist') RETURNING id", [owner.id])).rows[0].id;
     const secondTrackId = (await pool.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'Second', 'Artist') RETURNING id", [owner.id])).rows[0].id;
     const draft = await createPrivateAlbumDraft(pool, owner, { title: 'Private', artistDisplay: 'Artist', trackIds: [trackId, secondTrackId] });
@@ -24,6 +26,13 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { ...opts, recipientId: owner.id }), e => e.code === 'invalid_input');
     await assert.rejects(grantAlbumAccountAccess(pool, stranger, draft.id, opts), e => e.code === 'not_found');
     await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await assert.rejects(grantAlbumAccountAccess(pool, stranger, draft.id, { recipientEmail: 'listener@example.test', rightsConfirmed: true, durationDays: 7 }), e => e.code === 'not_found');
+    await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { recipientEmail: 'owner@example.test', rightsConfirmed: true, durationDays: 7 }), e => e.code === 'not_found');
+    await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { recipientEmail: 'unknown@example.test', rightsConfirmed: true, durationDays: 7 }), e => e.code === 'not_found');
+    await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { ...opts, recipientEmail: 'listener@example.test' }), e => e.code === 'invalid_input');
+    await grantAlbumAccountAccess(pool, owner, draft.id, { recipientEmail: 'LISTENER@example.test', rightsConfirmed: true, durationDays: 7 });
+    await assert.rejects(revokeAlbumAccessByEmail(pool, stranger, draft.id, 'listener@example.test'), e => e.code === 'not_found');
+    await revokeAlbumAccessByEmail(pool, owner, draft.id, 'listener@example.test');
     await grantAlbumAccountAccess(pool, owner, draft.id, opts);
     assert.deepEqual((await listAccountSharedAlbums(pool, listener, new URLSearchParams())).items, [], 'unfinished albums are not listed');
     const signed = [];

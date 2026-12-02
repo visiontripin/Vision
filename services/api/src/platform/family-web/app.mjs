@@ -1,5 +1,6 @@
 // Private alpha client: no tokens or media URLs are persisted in browser storage.
 const $ = id => document.getElementById(id);
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 let accessToken = null;
 let activeAlbum = null;
@@ -274,9 +275,8 @@ $('upload-form').addEventListener('submit', async event => {
       const files = Array.from(form.elements.files.files);
       const cover = form.elements.cover.files[0];
       const coverType = cover?.type || ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' })[cover?.name.split('.').pop().toLowerCase()];
-      if (!title || title.length > 300 || !artist || artist.length > 120 || !UUID.test(recipient) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название, исполнителя, ID слушателя, подтвердите права и выберите от 1 до 100 файлов.');
+      if (!title || title.length > 300 || !artist || artist.length > 120 || !EMAIL.test(recipient) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название, исполнителя, почту слушателя, подтвердите права и выберите от 1 до 100 файлов.');
       if (!cover || cover.size < 1 || cover.size > 8 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(coverType)) throw new Error('Выберите обложку PNG, JPEG или WebP до 8 МиБ.');
-      if (recipient.toLowerCase() === currentUser.id.toLowerCase()) throw new Error('Нужен ID другого аккаунта.');
       uploadState = { title, artist, recipient, cover, coverType, coverComplete: false, items: files.map(describeFile), draft: null, draftAttempted: false };
       freezeUploadForm(true); updateProgress(uploadState);
     }
@@ -314,7 +314,7 @@ $('upload-form').addEventListener('submit', async event => {
       state.coverComplete = true;
     }
     status('Предоставляем доступ…');
-    await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientId: state.recipient, rightsConfirmed: true, durationDays: 30 } });
+    await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientEmail: state.recipient, rightsConfirmed: true, durationDays: 30 } });
     const link = new URL(location.pathname, location.origin); link.searchParams.set('album', state.draft.id);
     $('share-link').value = link.href;
     $('share-result').hidden = false;
@@ -354,9 +354,9 @@ $('draft-access-form').addEventListener('submit', async event => {
   const form = event.currentTarget;
   const albumId = form.elements.albumId.value, recipient = form.elements.recipient.value.trim();
   const sessionToken = accessToken;
-  if (!UUID.test(albumId) || !UUID.test(recipient) || !form.elements.rights.checked) { status('Выберите альбом, укажите ID слушателя и подтвердите права.'); return; }
+  if (!UUID.test(albumId) || !EMAIL.test(recipient) || !form.elements.rights.checked) { status('Выберите альбом, укажите почту слушателя и подтвердите права.'); return; }
   try {
-    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access`, { method: 'POST', body: { recipientId: recipient, rightsConfirmed: true, durationDays: 30 } });
+    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access`, { method: 'POST', body: { recipientEmail: recipient, rightsConfirmed: true, durationDays: 30 } });
     if (accessToken !== sessionToken) return;
     const link = new URL(location.pathname, location.origin); link.searchParams.set('album', albumId);
     $('draft-share-link').value = link.href; $('draft-share-result').hidden = false;
@@ -367,9 +367,9 @@ $('revoke-draft').addEventListener('click', async () => {
   const form = $('draft-access-form');
   const albumId = form.elements.albumId.value, recipient = form.elements.recipient.value.trim();
   const sessionToken = accessToken;
-  if (!UUID.test(albumId) || !UUID.test(recipient)) { status('Выберите альбом и укажите ID слушателя.'); return; }
+  if (!UUID.test(albumId) || !EMAIL.test(recipient)) { status('Выберите альбом и укажите почту слушателя.'); return; }
   try {
-    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access/${encodeURIComponent(recipient)}`, { method: 'DELETE' });
+    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access`, { method: 'DELETE', body: { recipientEmail: recipient } });
     if (accessToken !== sessionToken) return;
     $('draft-share-result').hidden = true; $('draft-share-link').value = '';
     status('Доступ отозван. Уже полученные данные отозвать нельзя.');
@@ -383,8 +383,10 @@ $('copy-draft-link').addEventListener('click', async () => {
 $('revoke-link').addEventListener('click', async () => {
   if (!uploadState?.draft || uploading) return;
   try {
-    await request(`/api/v2/album-drafts/${encodeURIComponent(uploadState.draft.id)}/access/${encodeURIComponent(uploadState.recipient)}`, { method: 'DELETE' });
+    await request(`/api/v2/album-drafts/${encodeURIComponent(uploadState.draft.id)}/access`, { method: 'DELETE', body: { recipientEmail: uploadState.recipient } });
     $('share-result').hidden = true;
     status('Доступ отозван. Уже полученные данные отозвать нельзя.');
   } catch (error) { status(error.message || 'Не удалось отозвать доступ.'); }
 });
+
+$('nav-upload').addEventListener('click', () => { $('upload-panel').open = true; });

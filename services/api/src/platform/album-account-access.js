@@ -1,6 +1,6 @@
 // @ts-check
 // Experimental named-account album grants; deployment remains disabled.
-import { PlatformAuthError } from './auth-crypto.js';
+import { PlatformAuthError, normalizeEmail } from './auth-crypto.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const notFound = () => new PlatformAuthError('not_found', 404, 'Album or account not found.');
@@ -19,24 +19,27 @@ function validId(id) { return typeof id === 'string' && UUID.test(id); }
  * @param {import('pg').Pool} pool
  * @param {{id: string}|null} actor
  * @param {unknown} albumId
- * @param {{recipientId: unknown, rightsConfirmed: unknown, durationDays: unknown}} input
+ * @param {{recipientId?: unknown, recipientEmail?: unknown, rightsConfirmed: unknown, durationDays: unknown}} input
  */
 export async function grantAlbumAccountAccess(pool, actor, albumId, input) {
   requireActor(actor);
-  if (!validId(albumId) || !validId(input?.recipientId)) throw invalid('Invalid account or album identifier.');
+  if (!validId(albumId) || (!!input?.recipientId === !!input?.recipientEmail)) throw invalid('Provide one recipient and a valid album.');
+  const recipientId = input.recipientId ?? null;
+  if (recipientId !== null && !validId(recipientId)) throw invalid('Invalid account identifier.');
+  const email = input.recipientEmail != null ? normalizeEmail(input.recipientEmail) : null;
   if (input.rightsConfirmed !== true) throw invalid('Confirm the right to share all album content.');
   if (!Number.isInteger(input.durationDays) || Number(input.durationDays) < 1 || Number(input.durationDays) > 30) throw invalid('Duration must be 1 to 30 days.');
-  if (String(input.recipientId).toLowerCase() === actor.id.toLowerCase()) throw invalid('The recipient must be another account.');
+  if (String(recipientId).toLowerCase() === actor.id.toLowerCase()) throw invalid('The recipient must be another account.');
   const result = await pool.query(`
     INSERT INTO album_draft_account_grants (album_id, owner_id, recipient_id, rights_confirmed_at, expires_at)
     SELECT d.id, d.owner_id, u.id, now(), now() + ($4::integer * interval '1 day')
-    FROM album_drafts d JOIN users u ON u.id = $3 AND u.status = 'active'
+    FROM album_drafts d JOIN users u ON (u.id = $3::uuid OR lower(u.email) = $5::text) AND u.status = 'active' AND u.id <> $2::uuid
     JOIN users owner ON owner.id = d.owner_id AND owner.status = 'active'
     WHERE d.id = $1 AND d.owner_id = $2
     ON CONFLICT (album_id, recipient_id) DO UPDATE SET
       rights_confirmed_at = EXCLUDED.rights_confirmed_at, expires_at = EXCLUDED.expires_at, revoked_at = NULL
     RETURNING album_id, recipient_id, rights_confirmed_at, expires_at
-  `, [albumId, actor.id, input.recipientId, input.durationDays]);
+  `, [albumId, actor.id, recipientId, input.durationDays, email]);
   if (!result.rows.length) throw notFound();
   const row = result.rows[0];
   return { albumId: row.album_id, recipientId: row.recipient_id, rightsConfirmedAt: row.rights_confirmed_at, expiresAt: row.expires_at };
@@ -48,6 +51,17 @@ export async function revokeAlbumAccountAccess(pool, actor, albumId, recipientId
   if (!validId(albumId) || !validId(recipientId)) throw invalid('Invalid account or album identifier.');
   const result = await pool.query(`UPDATE album_draft_account_grants SET revoked_at = COALESCE(revoked_at, now())
     WHERE album_id = $1 AND owner_id = $2 AND recipient_id = $3 RETURNING album_id`, [albumId, actor.id, recipientId]);
+  if (!result.rows.length) throw notFound();
+}
+
+/** Owner-only revocation by an account's email, with no email in URL or logs.
+ * @param {import('pg').Pool} pool @param {{id: string}|null} actor @param {unknown} albumId @param {unknown} recipientEmail */
+export async function revokeAlbumAccessByEmail(pool, actor, albumId, recipientEmail) {
+  requireActor(actor);
+  if (!validId(albumId)) throw invalid('Invalid album identifier.');
+  const email = normalizeEmail(recipientEmail);
+  const result = await pool.query(`UPDATE album_draft_account_grants g SET revoked_at = COALESCE(g.revoked_at, now())
+    FROM users u WHERE g.album_id = $1 AND g.owner_id = $2 AND g.recipient_id = u.id AND lower(u.email) = $3 RETURNING g.album_id`, [albumId, actor.id, email]);
   if (!result.rows.length) throw notFound();
 }
 

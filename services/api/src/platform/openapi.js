@@ -386,6 +386,12 @@ export const PLATFORM_OPENAPI = {
         requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumAccountGrantRequest' } } } },
         responses: { 200: { description: 'Access granted or renewed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumAccountGrant' } } } }, 400: { description: 'Invalid input or rights not confirmed.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled, album or account not found.' } },
       },
+      delete: {
+        operationId: 'revokePrivateAlbumAccessByEmail', security: [{ bearerAuth: [] }],
+        description: 'Owner revokes access for an existing recipient by email without putting the email in the URL.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, required: ['recipientEmail'], properties: { recipientEmail: { type: 'string', format: 'email' } } } } } },
+        responses: { 200: { description: 'Access revoked.' }, 400: { description: 'Invalid input.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or access not found.' } },
+      },
     },
     '/api/v2/album-drafts/{id}/access/{recipientId}': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'recipientId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
@@ -511,7 +517,7 @@ export const PLATFORM_OPENAPI = {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'VisionAccessToken' },
     },
     schemas: {
-      AlbumAccountGrantRequest: { type: 'object', additionalProperties: false, required: ['recipientId', 'rightsConfirmed', 'durationDays'], properties: { recipientId: { type: 'string', format: 'uuid' }, rightsConfirmed: { const: true }, durationDays: { type: 'integer', minimum: 1, maximum: 30 } } },
+      AlbumAccountGrantRequest: { type: 'object', additionalProperties: false, required: ['rightsConfirmed', 'durationDays'], oneOf: [{ required: ['recipientId'] }, { required: ['recipientEmail'] }], properties: { recipientId: { type: 'string', format: 'uuid' }, recipientEmail: { type: 'string', format: 'email' }, rightsConfirmed: { const: true }, durationDays: { type: 'integer', minimum: 1, maximum: 30 } } },
       AlbumAccountGrant: { type: 'object', required: ['albumId', 'recipientId', 'rightsConfirmedAt', 'expiresAt'], properties: { albumId: { type: 'string', format: 'uuid' }, recipientId: { type: 'string', format: 'uuid' }, rightsConfirmedAt: { type: 'string', format: 'date-time' }, expiresAt: { type: 'string', format: 'date-time' } } },
       AccountSharedAlbum: { type: 'object', required: ['id', 'title', 'artistDisplay', 'tracks'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, tracks: { type: 'array', items: { type: 'object', required: ['id', 'position', 'title'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer' }, title: { type: 'string' } } } } } },
       AlbumDraftPage: {

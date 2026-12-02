@@ -349,7 +349,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
       const form = win.document.getElementById('upload-form');
       form.elements.title.value = 'UI synthetic album';
       form.elements.artist.value = `Fixture ${suffix}`;
-      form.elements.recipient.value = listener.id;
+      form.elements.recipient.value = `other-${suffix}@example.test`;
       form.elements.rights.checked = true;
       const coverPng = await sharp({ create: { width: 24, height: 24, channels: 3, background: '#123456' } }).png().toBuffer();
       Object.defineProperty(form.elements.cover, 'files', { value: [new win.File([coverPng], 'cover.png', { type: 'image/png' })] });
@@ -372,7 +372,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
       const savedForm = win.document.getElementById('draft-access-form');
       await waitFor(() => Array.from(savedForm.elements.albumId.options).some(o => o.value === createdId));
       savedForm.elements.albumId.value = createdId;
-      savedForm.elements.recipient.value = listener.id;
+      savedForm.elements.recipient.value = `other-${suffix}@example.test`;
       const revoked = new Promise(resolve => {
         const observer = new win.MutationObserver(() => {
           if (win.document.getElementById('status').textContent.startsWith('Доступ отозван.')) { observer.disconnect(); resolve(); }

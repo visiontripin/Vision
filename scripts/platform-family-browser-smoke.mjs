@@ -116,13 +116,11 @@ try {
   }
   const owner = await account('browserowner');
   const listener = await account('browserlistener');
-  const recipient = (await listener.page.locator('#account-id').innerText()).trim();
-  assert.match(recipient, /^[0-9a-f-]{36}$/);
   await owner.page.locator('#upload-panel summary').click();
   const form = owner.page.locator('#upload-form');
   await form.locator('[name=title]').fill('Browser synthetic album');
   await form.locator('[name=artist]').fill(`Browser ${suffix}`);
-  await form.locator('[name=recipient]').fill(recipient);
+  await form.locator('[name=recipient]').fill(listener.email);
   await form.locator('[name=rights]').check();
   await form.locator('[name=files]').setInputFiles([{ name: 'first.mp3', mimeType: 'audio/mpeg', buffer: audio }, { name: 'second.mp3', mimeType: 'audio/mpeg', buffer: audio }]);
   await form.locator('[name=cover]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: cover });
@@ -179,7 +177,7 @@ try {
   }, null, { timeout: 30000 });
   await owner.page.locator('#revoke-link').click();
   await owner.page.getByText('Доступ отозван. Уже полученные данные отозвать нельзя.').first().waitFor();
-  await listener.page.locator('#album-form button').click();
+  await listener.page.locator('#shared-albums button').first().click();
   await listener.page.getByText('Альбом недоступен: проверьте приглашение или попробуйте позже.').waitFor();
   assert.equal(await listener.page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   console.log(`Real Chromium (${pagesTest ? 'synthetic cross-origin Pages' : 'local'}): self-registration, two-file album, cover, consecutive playback and account access revocation passed on disposable stack.`);

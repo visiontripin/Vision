@@ -7,7 +7,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
 import { putPrivateAlbumCover, getPrivateAlbumCover, getAccountSharedAlbumCover } from './album-cover-storage.js';
-import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl, getAccountSharedAlbumMediaObject } from './album-account-access.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, revokeAlbumAccessByEmail, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl, getAccountSharedAlbumMediaObject } from './album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
@@ -318,7 +318,7 @@ async function handleRequest(req, res, context) {
       || (uploadContentMatch ? ['PUT'] : undefined)
       || (albumCoverMatch ? ['GET', 'PUT'] : undefined)
       || (sharedAlbumCoverMatch ? ['GET'] : undefined)
-      || (albumGrantMatch ? ['POST'] : undefined)
+      || (albumGrantMatch ? ['POST', 'DELETE'] : undefined)
       || (albumRevokeMatch ? ['DELETE'] : undefined)
       || (sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch ? ['GET'] : undefined)
       || (albumDraftMatch ? ['GET', 'DELETE'] : undefined)
@@ -552,8 +552,14 @@ async function handleRequest(req, res, context) {
       const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
       if (albumGrantMatch) {
         const body = await readJson(req);
-        assertAllowedFields(body, ['recipientId', 'rightsConfirmed', 'durationDays']);
-        sendJson(res, 200, await grantAlbumAccountAccess(pool, actor, albumGrantMatch[1], body));
+        if (method === 'DELETE') {
+          assertAllowedFields(body, ['recipientEmail']);
+          await revokeAlbumAccessByEmail(pool, actor, albumGrantMatch[1], body.recipientEmail);
+          sendJson(res, 200, { ok: true });
+        } else {
+          assertAllowedFields(body, ['recipientId', 'recipientEmail', 'rightsConfirmed', 'durationDays']);
+          sendJson(res, 200, await grantAlbumAccountAccess(pool, actor, albumGrantMatch[1], body));
+        }
       } else if (albumRevokeMatch) {
         await revokeAlbumAccountAccess(pool, actor, albumRevokeMatch[1], albumRevokeMatch[2]);
         sendJson(res, 200, { ok: true });

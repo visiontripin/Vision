@@ -9,9 +9,15 @@
   <script type="module" src="/family/app.mjs"></script>
 </head>
 <body>
-  <main class="shell">
-    <header class="top"><a class="brand" href="/family"><span class="brand-icon">V</span> vision<span class="brand-dot">.</span></a><span class="badge"><span class="dot"></span> ЧАСТНОЕ ПРОСЛУШИВАНИЕ</span></header>
-    <section class="intro"><div class="eyebrow">МУЗЫКА, КОТОРАЯ БЛИЖЕ</div><h1>Хорошая музыка<br><em>создана, чтобы делиться.</em></h1><p>Личное пространство для ваших альбомов и людей, которым вы доверяете.</p></section>
+  <aside class="sidebar" aria-label="Навигация">
+    <a class="side-brand" href="./"><span class="brand-icon">▶</span><strong>Vision</strong>audio</a>
+    <a class="side-upload" href="#upload-panel" id="nav-upload">＋ &nbsp; Загрузить</a>
+    <nav><a class="nav-active" href="#library">⌂ &nbsp; Библиотека</a><a href="#coming">✧ &nbsp; Для вас <small>скоро</small></a><a href="#coming">♫ &nbsp; Радио <small>скоро</small></a></nav>
+    <div class="side-foot">VISION AUDIO<br><span>Частная альфа</span></div>
+  </aside>
+  <main class="shell" id="library">
+    <header class="top"><span class="top-label">Ваша музыка — рядом</span><span class="badge"><span class="dot"></span> ЧАСТНАЯ БИБЛИОТЕКА</span></header>
+    <section class="intro"><div class="eyebrow">ВАША МУЗЫКА</div><h1>Музыка, которой<br><em>хочется делиться.</em></h1><p>Все любимые альбомы — в одном месте.</p></section>
     <section class="card login" id="login-panel">
       <div class="section-icon">✳</div><h2>Войти в Vision</h2><p>Войдите в свой аккаунт, чтобы открыть альбом по приглашению.</p>
       <form id="login-form"><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-button" type="submit">Войти <span>↗</span></button></form>
@@ -23,8 +29,8 @@
     <section class="card workspace" id="album-panel" hidden>
       <div class="workspace-head"><div><div class="eyebrow">ВАША БИБЛИОТЕКА</div><h2>Для вас</h2><p id="welcome"></p></div><button class="outline" id="logout" type="button">Выйти</button></div>
       <section class="shared-list"><h3>Доступные вам альбомы</h3><p class="hint">Здесь появляются альбомы, к которым вам предоставили доступ и обработка которых завершена.</p><ul id="shared-albums"></ul><p id="shared-empty" class="hint">Обновляем список…</p><button class="outline" type="button" id="refresh-shared">Обновить</button> <button class="outline" type="button" id="more-shared" hidden>Показать ещё</button></section>
-      <form class="open-form" id="album-form"><label for="album-id">Идентификатор альбома</label><div><input id="album-id" name="albumId" placeholder="Вставьте идентификатор или откройте ссылку" required><button class="primary" type="submit">Открыть ↗</button></div></form>
-      <p class="hint">Ссылка на альбом работает только для аккаунта, которому владелец предоставил доступ.</p>
+      <form class="open-form" id="album-form" hidden><label for="album-id">Идентификатор альбома</label><div><input id="album-id" name="albumId" placeholder="Вставьте идентификатор или откройте ссылку" required><button class="primary" type="submit">Открыть ↗</button></div></form>
+      
       <section id="album-content" class="album" hidden>
         <div class="cover"><div class="cover-orbit"></div><div class="cover-star">✳</div><span>ОБЛОЖКА НЕДОСТУПНА</span><img id="album-cover" alt="Обложка альбома" hidden></div>
         <div class="album-info"><div class="eyebrow">ПРИВАТНЫЙ АЛЬБОМ</div><h2 id="album-title"></h2><p id="album-artist"></p><ol id="tracks"></ol></div>
@@ -32,12 +38,12 @@
       </section>
       <details class="upload-panel" id="upload-panel">
         <summary>Загрузить альбом <span>＋</span></summary>
-        <p>Выберите файлы в нужном порядке. Для отправки нужен ID аккаунта получателя. Выберите общую обложку для альбома.</p>
+        <p>Выберите файлы и обложку, затем укажите почту человека, с которым хотите поделиться музыкой. Получатель должен сначала создать свой аккаунт.</p>
         <form id="upload-form">
           <div class="form-grid"><label>Название альбома<input name="title" maxlength="300" required></label><label>Исполнитель<input name="artist" maxlength="120" required></label></div>
           <label>Аудиофайлы<input name="files" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac,.webm" multiple required></label>
           <label>Обложка (PNG, JPEG или WebP до 8 МиБ)<input name="cover" type="file" accept="image/png,image/jpeg,image/webp" required></label>
-          <label>ID аккаунта слушателя<input name="recipient" placeholder="ID из аккаунта слушателя" required></label>
+          <label>Почта слушателя<input name="recipient" type="email" placeholder="name@example.com" required></label>
           <label class="confirm"><input name="rights" type="checkbox" required><span>Подтверждаю, что имею право загрузить эти записи и предоставить к ним доступ слушателю.</span></label>
           <button class="primary" id="upload-button" type="submit">Загрузить и предоставить доступ ↗</button>
         </form>
@@ -48,15 +54,15 @@
         <p>После повторного входа обновите список, чтобы снова предоставить или отозвать доступ к альбому.</p>
         <button type="button" class="outline" id="refresh-drafts">Обновить список</button> <button type="button" class="outline" id="more-drafts" hidden>Показать ещё</button>
         <form id="draft-access-form"><label>Альбом<select name="albumId" required><option value="">Обновите список</option></select></label>
-          <label>ID аккаунта слушателя<input name="recipient" required></label>
+          <label>Почта слушателя<input name="recipient" type="email" placeholder="name@example.com" required></label>
           <label class="confirm"><input name="rights" type="checkbox"><span>Подтверждаю право предоставить слушателю эти записи.</span></label>
           <div><button class="primary" type="submit">Предоставить доступ на 30 дней</button> <button class="outline" type="button" id="revoke-draft">Отозвать доступ</button></div>
         </form><div id="draft-share-result" hidden><p>Ссылка для указанного аккаунта:</p><input id="draft-share-link" readonly><button type="button" class="outline" id="copy-draft-link">Скопировать ссылку</button></div>
       </details>
-      <div class="account-id">Ваш ID для приглашения <code id="account-id"></code><button class="outline" type="button" id="copy-id">Скопировать</button></div>
+      <div class="account-id" hidden>Ваш ID для приглашения <code id="account-id"></code><button class="outline" type="button" id="copy-id">Скопировать</button></div>
     </section>
     <p class="status" role="status" aria-live="polite" id="status"></p>
-    <section class="coming"><span>✧</span><div><strong>Дальше — ещё больше музыки</strong><p>Радио и рекомендации в разработке.</p></div><span class="coming-tag">СКОРО</span></section>
+    <section class="coming" id="coming"><span>✧</span><div><strong>Дальше — ещё больше музыки</strong><p>Радио и рекомендации в разработке.</p></div><span class="coming-tag">СКОРО</span></section>
     <footer><span>VISION AUDIO &nbsp; / &nbsp; PRIVATE ALPHA</span><span>Слушайте ближе. ♡</span></footer>
   </main>
 </body>

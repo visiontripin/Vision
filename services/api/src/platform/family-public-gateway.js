@@ -14,7 +14,7 @@ const routes = [
   route('/api/v2/album-drafts', ['GET', 'POST'], 16384),
   route(`/api/v2/album-drafts/${ID}`, ['GET', 'DELETE']),
   route(`/api/v2/album-drafts/${ID}/cover`, ['GET', 'PUT'], 8 * 1024 * 1024),
-  route(`/api/v2/album-drafts/${ID}/access`, ['POST'], 16384),
+  route(`/api/v2/album-drafts/${ID}/access`, ['POST', 'DELETE'], 16384),
   route(`/api/v2/album-drafts/${ID}/access/${ID}`, ['DELETE']),
   route('/api/v2/shared-albums', ['GET']),
   route(`/api/v2/shared-albums/${ID}`, ['GET']),
@@ -44,7 +44,7 @@ export function createFamilyPublicGateway({ host = 'api', port = 4400, maxConcur
     if (req.headers.origin && req.headers.origin !== PAGE_ORIGIN) { fail(403); return; }
     if (typeof req.url !== 'string' || req.url.length > 4096) { fail(414); return; }
     const length = req.headers['content-length'];
-    if (['POST', 'PUT'].includes(method)) {
+    if (['POST', 'PUT'].includes(method) || (method === 'DELETE' && match.maxBody > 0)) {
       if (typeof length !== 'string' || !/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) > match.maxBody) { fail(413); return; }
     } else if ((length && length !== '0') || req.headers['transfer-encoding']) { fail(400); return; }
     /** @type {import('node:http').OutgoingHttpHeaders} */
