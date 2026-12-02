@@ -269,7 +269,7 @@ $('upload-form').addEventListener('submit', async event => {
     }
     if (!state.coverComplete) {
       status('Сохраняем обложку…');
-      const coverResponse = await fetch(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/cover`, { method: 'PUT', headers: { authorization: `Bearer ${accessToken}`, 'content-type': state.coverType }, body: state.cover, credentials: 'omit', cache: 'no-store' });
+      const coverResponse = await fetch(apiUrl(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/cover`), { method: 'PUT', headers: { authorization: `Bearer ${accessToken}`, 'content-type': state.coverType }, body: state.cover, credentials: 'omit', cache: 'no-store', redirect: 'error' });
       if (!coverResponse.ok) throw new Error(coverResponse.status === 413 ? 'Обложка превышает доступную квоту или размер.' : 'Не удалось сохранить обложку. Проверьте файл и повторите.');
       state.coverComplete = true;
     }

@@ -10,7 +10,7 @@ const trackId = 'abc12345-2222-4222-8222-222222222222';
 const accountId = 'abc12345-3333-4333-8333-333333333333';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false, registrationDisabled = false, rateLimitOnce = false } = {}) {
+function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false, registrationDisabled = false, rateLimitOnce = false, remoteBackend = false } = {}) {
   const dom = new JSDOM(html, { url: `${origin}/family?album=${albumId}`, runScripts: 'outside-only' });
   const { window } = dom;
   const calls = [];
@@ -22,7 +22,9 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
   window.HTMLMediaElement.prototype.load = function () {};
   window.HTMLMediaElement.prototype.play = async function () {};
   window.fetch = async (url, options) => {
-    calls.push({ url, options });
+    const rawUrl = url;
+    if (remoteBackend && typeof url === 'string' && url.startsWith('https://family.example.test/')) url = url.slice('https://family.example.test'.length);
+    calls.push({ url, options, rawUrl });
     let data;
     if (url === '/api/v2/auth/register-invited') {
       if (registrationDisabled) return { ok: false, status: 403 };
@@ -52,7 +54,7 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
     else throw new Error(`unexpected URL ${url}`);
     return { ok: true, status: 200, json: async () => data };
   };
-  window.eval(script);
+  window.eval(remoteBackend ? script.replace('const backendOrigin = location.origin;', 'const backendOrigin = "https://family.example.test";') : script);
   return { window, document: window.document, calls, close: () => window.close() };
 }
 
@@ -256,4 +258,25 @@ test('Pages client sends credentials only to the pinned backend and keeps invita
     assert.ok(calls.every(call => call.target.origin !== 'https://evil.example'));
     assert.equal(win.localStorage.length, 0);
   } finally { dom.window.close(); }
+});
+
+
+test('Pages album upload sends audio, cover and bearer credentials to pinned backend only', async () => {
+  const f = fixture({ uploader: true, remoteBackend: true, origin: 'https://visiontripin.github.io' });
+  try {
+    await login(f);
+    const form = f.document.getElementById('upload-form');
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
+    Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick(); await tick();
+    assert.equal(f.document.getElementById('share-result').hidden, false);
+    const cover = f.calls.find(c => c.url === `/api/v2/album-drafts/${albumId}/cover`);
+    assert.equal(cover.rawUrl, `https://family.example.test/api/v2/album-drafts/${albumId}/cover`);
+    assert.equal(cover.options.redirect, 'error');
+    assert.equal(cover.options.headers.authorization, 'Bearer access-secret');
+    assert.ok(f.calls.every(c => c.rawUrl.startsWith('https://family.example.test/')));
+    assert.equal(f.document.getElementById('share-link').value, `https://visiontripin.github.io/family?album=${albumId}`);
+  } finally { f.close(); }
 });
