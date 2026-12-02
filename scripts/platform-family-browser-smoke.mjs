@@ -36,6 +36,9 @@ const audio = fixture(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequ
 const cover = fixture(['node', '--input-type=module', '-e', "import sharp from 'sharp';process.stdout.write(await sharp({create:{width:24,height:24,channels:3,background:'#546a42'}}).png().toBuffer());"]);
 const suffix = randomUUID();
 const password = 'synthetic browser password only 123!';
+// Only this synthetic HTTPS endpoint resolves to loopback. Disable Chromium's
+// local-network permission prompt in this disposable test, not in production.
+// CORS remains active and is separately checked with a hostile origin below.
 let tempRoot;
 let proxy;
 let pagesDirectory;
@@ -65,9 +68,20 @@ if (pagesTest) {
   pagesDirectory = path.join(web, 'dist-pages');
   siteUrl = 'https://visiontripin.github.io/Vision/';
 }
-const browser = await chromium.launch({ executablePath: binary, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', ...(pagesTest ? ['--no-proxy-server', '--host-resolver-rules=MAP family.example.test 127.0.0.1'] : [])] });
+const browser = await chromium.launch({ executablePath: binary, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', ...(pagesTest ? ['--no-proxy-server', '--host-resolver-rules=MAP family.example.test 127.0.0.1', '--disable-features=LocalNetworkAccessChecks'] : [])] });
 const contexts = [];
 try {
+  if (pagesTest) {
+    const hostile = await browser.newContext({ ignoreHTTPSErrors: true }); contexts.push(hostile);
+    await hostile.route('https://evil.example/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Synthetic hostile origin</title>' }));
+    const hostilePage = await hostile.newPage();
+    await hostilePage.goto('https://evil.example/');
+    const accepted = await hostilePage.evaluate(async origin => {
+      try { await fetch(`${origin}/api/v2/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return true; }
+      catch { return false; }
+    }, `https://family.example.test:${proxy.address().port}`);
+    assert.equal(accepted, false, 'CORS must reject a hostile origin even in the synthetic loopback test');
+  }
   async function account(name) {
     const context = await browser.newContext({ ignoreHTTPSErrors: pagesTest }); contexts.push(context);
     if (pagesTest) {
