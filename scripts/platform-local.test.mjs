@@ -109,3 +109,14 @@ test('Windows manager prepares and checks Pages only through a loopback gateway'
   assert.match(manager, /не создаёт HTTPS-туннель/);
   assert.doesNotMatch(manager, /tailscale funnel|cloudflared tunnel/i);
 });
+
+test('Tailscale address preparation is read-only and does not open a tunnel', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /https:\/\/tailscale\.com\/download\/windows/);
+  assert.match(manager, /info\.ArgumentList\.Add\("status"\)/);
+  assert.match(manager, /info\.ArgumentList\.Add\("--peers=false"\)/);
+  assert.match(manager, /TailscaleDiscovery\.OriginFromStatus/);
+  assert.match(manager, /BackendState/);
+  assert.match(manager, /ts\\\.net/);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:funnel|serve|up|set)"\)/);
+});

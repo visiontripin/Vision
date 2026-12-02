@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace VisionPlatformManager;
 
@@ -18,6 +20,10 @@ internal static class Program
                 !File.Exists(Path.Combine(root, "dockerignore.template")) ||
                 !File.Exists(Path.Combine(root, "compose.platform.local.yml")) ||
                 !File.Exists(Path.Combine(root, "services", "api", "src", "platform", "start.js"))) return 1;
+            if (TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != "https://family.example.ts.net" ||
+                TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Stopped\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != null ||
+                TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"evil.ts.net.example.com.\"}}") != null ||
+                TailscaleDiscovery.OriginFromStatus("not json") != null) return 1;
             try
             {
                 using Process p = Process.Start(new ProcessStartInfo(Path.Combine(root, "runtime", "node.exe"), "--version") { UseShellExecute = false, CreateNoWindow = true })!;
@@ -29,6 +35,29 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         Application.Run(new ManagerForm(root));
         return 0;
+    }
+}
+
+// Read only the local Tailscale node identity; discovery does not enable Funnel,
+// install anything, change policy, or verify that an HTTPS endpoint is live.
+internal static class TailscaleDiscovery
+{
+    public static string? OriginFromStatus(string status)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(status);
+            var root = doc.RootElement;
+            if (root.GetProperty("BackendState").GetString() != "Running") return null;
+            string? dns = root.GetProperty("Self").GetProperty("DNSName").GetString();
+            if (dns == null || !dns.EndsWith('.')) return null;
+            string host = dns[..^1].ToLowerInvariant();
+            if (host.Length > 253 || !Regex.IsMatch(host, @"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}ts\.net$", RegexOptions.CultureInvariant)) return null;
+            return "https://" + host;
+        }
+        catch (JsonException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (KeyNotFoundException) { return null; }
     }
 }
 
@@ -49,6 +78,8 @@ internal sealed class ManagerForm : Form
         AddButton("Запустить семейный режим", async () => await StartStack(true));
         AddButton("Подготовить подключение Pages", async () => await StartStack(true, pages: true));
         AddButton("Проверить шлюз Pages", async () => await CheckPagesGateway());
+        AddButton("Скачать Tailscale", () => { OpenTailscaleDownload(); return Task.CompletedTask; });
+        AddButton("Узнать адрес без домена", async () => await DiscoverTailscaleAddress());
         AddButton("Создать код регистрации", async () => await CreateInvitation());
         AddButton("Открыть Vision на этом ПК", () => { OpenLocalFamily(); return Task.CompletedTask; });
         AddButton("Статус", async () => await RunCommand("status"));
@@ -230,6 +261,52 @@ internal sealed class ManagerForm : Form
         Audit("command_finished_" + command, process.ExitCode);
         Write($"Команда {command}: код завершения {process.ExitCode}.");
         return process.ExitCode == 0;
+    }
+    private void OpenTailscaleDownload()
+    {
+        MessageBox.Show(this, "Откроется официальный сайт Tailscale. Установите программу и войдите в свой аккаунт на этом ПК. Установка и вход не включают Funnel и не публикуют Vision. На iPhone приложение не потребуется для будущего публичного HTTPS-доступа.", "Подготовка адреса", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        Process.Start(new ProcessStartInfo("https://tailscale.com/download/windows") { UseShellExecute = true });
+        Audit("tailscale_download_opened");
+    }
+    private async Task DiscoverTailscaleAddress()
+    {
+        string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe");
+        if (!File.Exists(exe))
+        {
+            Write("Tailscale не найден. Установите его с официального сайта и войдите в аккаунт на этом ПК.");
+            return;
+        }
+        var info = new ProcessStartInfo(exe) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        info.ArgumentList.Add("status"); info.ArgumentList.Add("--json"); info.ArgumentList.Add("--peers=false");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось проверить Tailscale.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            Write("Проверка Tailscale не завершилась. Убедитесь, что приложение запущено, и повторите.");
+            Audit("tailscale_status_timeout");
+            return;
+        }
+        string json = await stdout;
+        await stderr; // Status may include private device data; never show or log it.
+        string? origin = process.ExitCode == 0 ? TailscaleDiscovery.OriginFromStatus(json) : null;
+        Audit("tailscale_status_checked", process.ExitCode);
+        if (origin == null)
+        {
+            Write("Не удалось получить адрес ts.net. Проверьте вход в Tailscale и включённый MagicDNS, затем повторите.");
+            return;
+        }
+        using var dialog = new Form { Text = "Адрес для будущего HTTPS", StartPosition = FormStartPosition.CenterParent, Width = 650, Height = 265, MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog };
+        var explanation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Адрес устройства определён. Это НЕ означает, что сервер доступен извне.\nТуннель не включён, Pages ещё не подключён.\nСкопируйте только адрес для настройки Pages; не отправляйте коды и пароли." };
+        var value = new TextBox { Dock = DockStyle.Top, ReadOnly = true, Text = origin, Font = new Font("Consolas", 12) };
+        var close = new Button { Text = "Закрыть", Dock = DockStyle.Bottom, Height = 38, DialogResult = DialogResult.OK };
+        dialog.Controls.Add(close); dialog.Controls.Add(value); dialog.Controls.Add(explanation);
+        dialog.AcceptButton = close;
+        dialog.ShowDialog(this);
+        Write("Адрес определён; туннель не включён. Значение не записано в журнал.");
     }
     private async Task CheckPagesGateway()
     {
