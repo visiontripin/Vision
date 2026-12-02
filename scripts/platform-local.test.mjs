@@ -98,3 +98,14 @@ test('experimental family mode is explicit and the standard stack remains loopba
   assert.match(issuer, /PLATFORM_LOCAL_FAMILY_MODE !== '1'/);
   assert.doesNotMatch(issuer, /console\.log/);
 });
+
+
+test('Windows manager prepares and checks Pages only through a loopback gateway', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /StartStack\(true, pages: true\)/);
+  assert.match(manager, /pages \? "up-family-gateway"/);
+  assert.match(manager, /http:\/\/127\.0\.0\.1:4402\/api\/v2\/auth\/login/);
+  assert.match(manager, /https:\/\/visiontripin\.github\.io/);
+  assert.match(manager, /не создаёт HTTPS-туннель/);
+  assert.doesNotMatch(manager, /tailscale funnel|cloudflared tunnel/i);
+});

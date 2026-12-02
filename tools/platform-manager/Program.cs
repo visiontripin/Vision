@@ -47,6 +47,8 @@ internal sealed class ManagerForm : Form
         var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Технический и экспериментальный семейный режимы — только на этом ПК. Не готовый интернет-сервис.\nНужен запущенный Docker Desktop (Linux containers). Открытая регистрация отключена." };
         AddButton("Запустить технический режим", async () => await StartStack(false));
         AddButton("Запустить семейный режим", async () => await StartStack(true));
+        AddButton("Подготовить подключение Pages", async () => await StartStack(true, pages: true));
+        AddButton("Проверить шлюз Pages", async () => await CheckPagesGateway());
         AddButton("Создать код регистрации", async () => await CreateInvitation());
         AddButton("Открыть Vision на этом ПК", () => { OpenLocalFamily(); return Task.CompletedTask; });
         AddButton("Статус", async () => await RunCommand("status"));
@@ -91,14 +93,15 @@ internal sealed class ManagerForm : Form
         }
         catch { Write("Не удалось записать журнал операций. Проверьте права на папку logs."); }
     }
-    private async Task StartStack(bool family)
+    private async Task StartStack(bool family, bool pages = false)
     {
         if (family)
         {
             var confirm = MessageBox.Show(this,
                 "Экспериментальный семейный режим включит загрузки и регистрацию только по одноразовому коду на этом компьютере. " +
                 "Для обновления базы нужна заранее проверенная резервная копия. Интернет-доступ и HTTPS не настроены. " +
-                "Не открывайте порты на роутере или в брандмауэре. Продолжить?",
+                "Не открывайте порты на роутере или в брандмауэре. " +
+                (pages ? "Будет дополнительно запущен локальный шлюз Pages: он не создаёт HTTPS-туннель и не публикует сайт. " : "") + "Продолжить?",
                 "Локальный семейный режим", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (confirm != DialogResult.Yes) return;
         }
@@ -116,7 +119,11 @@ internal sealed class ManagerForm : Form
             if (!await RunCommand("init")) return;
         }
         Write("Запуск сервисов. Первый запуск может занять несколько минут...");
-        if (await RunCommand(family ? "up-family" : "up")) await CheckHealth();
+        if (await RunCommand(pages ? "up-family-gateway" : family ? "up-family" : "up"))
+        {
+            await CheckHealth();
+            if (pages) await CheckPagesGateway();
+        }
     }
     private void OpenLocalFamily()
     {
@@ -223,6 +230,26 @@ internal sealed class ManagerForm : Form
         Audit("command_finished_" + command, process.ExitCode);
         Write($"Команда {command}: код завершения {process.ExitCode}.");
         return process.ExitCode == 0;
+    }
+    private async Task CheckPagesGateway()
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using var request = new HttpRequestMessage(HttpMethod.Options, "http://127.0.0.1:4402/api/v2/auth/login");
+            request.Headers.TryAddWithoutValidation("Origin", "https://visiontripin.github.io");
+            request.Headers.TryAddWithoutValidation("Access-Control-Request-Method", "POST");
+            request.Headers.TryAddWithoutValidation("Access-Control-Request-Headers", "content-type");
+            using var response = await client.SendAsync(request);
+            bool allowOrigin = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) && values.SingleOrDefault() == "https://visiontripin.github.io";
+            bool ok = response.IsSuccessStatusCode && allowOrigin;
+            Audit("pages_gateway_check", (int)response.StatusCode);
+            Write(ok
+                ? "Локальный шлюз Pages отвечает на проверку с указанным сайтом. Это не проверка HTTPS или внешней доступности."
+                : "Шлюз Pages не прошёл проверку. Запустите подготовку Pages и проверьте журнал.");
+        }
+        catch (HttpRequestException) { Write("Локальный шлюз Pages недоступен. Сначала нажмите «Подготовить подключение Pages»."); }
+        catch (TaskCanceledException) { Write("Шлюз Pages не ответил за 5 секунд."); }
     }
     private async Task CheckHealth()
     {

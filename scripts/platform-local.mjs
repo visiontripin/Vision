@@ -84,6 +84,7 @@ function help() {
   npm run platform:local:init    Create ignored local secrets once
   npm run platform:local:up      Start Postgres, Redis, MinIO, migrate, API and worker
   node scripts/platform-local.mjs up-family  Experimental family mode on this computer only
+  node scripts/platform-local.mjs up-family-gateway  Prepare loopback Pages gateway (no tunnel)
   npm run platform:local:migrate Apply/check database migrations
   npm run platform:local:status  Show Compose service status
   npm run platform:local:logs    Follow API, worker and infrastructure logs
