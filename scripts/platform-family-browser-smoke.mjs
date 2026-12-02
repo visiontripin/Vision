@@ -112,7 +112,7 @@ try {
     await page.locator('#login-form [name=password]').fill(password);
     await page.locator('#login-button').click();
     await page.locator('#album-panel').waitFor({ state: 'visible' });
-    return { context, page, email: `${name}-${suffix}@example.test` };
+    return { context, page, diagnostics, email: `${name}-${suffix}@example.test` };
   }
   const owner = await account('browserowner');
   const listener = await account('browserlistener');
@@ -127,7 +127,8 @@ try {
   await form.locator('[name=files]').setInputFiles([{ name: 'first.mp3', mimeType: 'audio/mpeg', buffer: audio }, { name: 'second.mp3', mimeType: 'audio/mpeg', buffer: audio }]);
   await form.locator('[name=cover]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: cover });
   await form.locator('#upload-button').click();
-  await owner.page.locator('#share-result').waitFor({ state: 'visible', timeout: 120000 });
+  try { await owner.page.locator('#share-result').waitFor({ state: 'visible', timeout: 120000 }); }
+  catch { throw new Error(`Upload UI failed: ${await owner.page.locator('#status').innerText()}; ${owner.diagnostics.slice(-12).join('; ')}; proxy=${proxyEvents.slice(-12).join('; ')}`); }
   const invitation = await owner.page.locator('#share-link').inputValue();
   assert.ok(invitation.startsWith(`${siteUrl}?album=`));
   // Navigation clears in-memory tokens; the listener must sign in again.
