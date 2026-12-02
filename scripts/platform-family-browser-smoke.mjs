@@ -77,7 +77,16 @@ try {
   const deadline = Date.now() + 90000;
   while (!(await listener.page.locator('#tracks button').count()) && Date.now() < deadline) {
     await listener.page.waitForTimeout(1500);
-    await listener.page.locator('#album-form button').click();
+    const [response] = await Promise.all([
+      listener.page.waitForResponse(response => new URL(response.url()).pathname === `/api/v2/shared-albums/${new URL(invitation).searchParams.get('album')}`),
+      listener.page.locator('#album-form button').click(),
+    ]);
+    if (response.status() === 200) {
+      // The HTTP response event precedes JSON parsing and DOM updates. Do not
+      // clear a successful render by submitting again in the middle of it.
+      await listener.page.waitForFunction(() => document.querySelectorAll('#tracks button').length > 0, null, { timeout: 10000 });
+      break;
+    }
   }
   const count = await listener.page.locator('#tracks button').count();
   if (count !== 2) {
