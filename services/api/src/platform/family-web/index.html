@@ -15,6 +15,9 @@
     <section class="card login" id="login-panel">
       <div class="section-icon">✳</div><h2>Войти в Vision</h2><p>Войдите в свой аккаунт, чтобы открыть альбом по приглашению.</p>
       <form id="login-form"><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-button" type="submit">Войти <span>↗</span></button></form>
+      <details class="register-panel"><summary>Создать свой аккаунт</summary><p>Регистрация доступна, только когда её открыл администратор сервера. Каждый создаёт свой аккаунт самостоятельно.</p>
+        <form id="register-form"><label>Имя<input name="displayName" maxlength="120" autocomplete="name" required></label><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль (не менее 12 символов)<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><button class="outline" id="register-button" type="submit">Создать аккаунт</button></form>
+      </details>
       <div class="privacy">⌁ &nbsp; Доступ только для приглашённых</div>
     </section>
     <section class="card workspace" id="album-panel" hidden>

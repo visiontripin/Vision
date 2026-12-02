@@ -267,6 +267,34 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const partial = await fetch(media.data.url, { headers: { range: 'bytes=0-31' } });
     assert.equal(partial.status, 206);
     assert.deepEqual(Buffer.from(await partial.arrayBuffer()), audio.subarray(0, 32));
+    // A new listener chooses to register in the UI, sets their own password,
+    // and receives no persisted client session. This does not open registration in production.
+    const registrationDom = new JSDOM(html, { url: `${base}/family`, runScripts: 'outside-only' });
+    try {
+      const win = registrationDom.window;
+      win.fetch = (url, options) => fetch(new URL(url, base), options);
+      win.eval(script);
+      const form = win.document.getElementById('register-form');
+      form.elements.displayName.value = 'Self registered listener';
+      form.elements.email.value = `self-${suffix}@example.test`;
+      form.elements.password.value = 'self chosen synthetic password 123!';
+      const registered = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { observer.disconnect(); reject(new Error(`Registration UI failed: ${win.document.getElementById('status').textContent}`)); }, 15000);
+        const observer = new win.MutationObserver(() => {
+          if (win.document.getElementById('status').textContent.startsWith('Аккаунт создан.')) { clearTimeout(timer); observer.disconnect(); resolve(); }
+        });
+        observer.observe(win.document.getElementById('status'), { childList: true, characterData: true, subtree: true });
+      });
+      form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+      await registered;
+      assert.equal(form.elements.password.value, '');
+      assert.equal(win.localStorage.length, 0);
+      assert.equal(win.document.getElementById('album-panel').hidden, true);
+      const selfLogin = await request('/api/v2/auth/login', { method: 'POST', body: { email: `self-${suffix}@example.test`, password: 'self chosen synthetic password 123!' } });
+      assert.equal(selfLogin.status, 200);
+      await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: selfLogin.data.refreshToken } });
+    } finally { registrationDom.window.close(); }
+
     // Owner UI against real API/storage; jsdom emulates DOM, not browser CORS or playback.
     const ownerDom = new JSDOM(html, { url: `${base}/family`, runScripts: 'outside-only' });
     try {
@@ -276,7 +304,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
       win.HTMLMediaElement.prototype.play = async function () {};
       const waitFor = (predicate) => new Promise((resolve, reject) => {
         let observer;
-        const timer = setTimeout(() => { observer?.disconnect(); reject(new Error(`Timed out in owner UI: ${win.document.getElementById('status').textContent}`)); }, 30000);
+        const timer = setTimeout(() => { observer?.disconnect(); reject(new Error(`Timed out in owner UI: ${win.document.getElementById('status').textContent}`)); }, 120000);
         const check = () => { if (predicate()) { clearTimeout(timer); observer?.disconnect(); resolve(); } };
         observer = new win.MutationObserver(check);
         observer.observe(win.document.body, { subtree: true, childList: true, attributes: true, characterData: true });

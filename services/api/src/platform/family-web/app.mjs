@@ -14,17 +14,30 @@ function secureUrl(url) {
 }
 // Never send account passwords over plain HTTP outside this device.
 const safeOrigin = secureUrl(new URL(location.href));
-if (!safeOrigin) { $('login-button').disabled = true; status('Для входа требуется защищённое HTTPS-соединение.'); }
+if (!safeOrigin) { $('login-button').disabled = true; $('register-button').disabled = true; status('Для входа требуется защищённое HTTPS-соединение.'); }
 
+
+// A 429 is returned before the API handler runs, so retrying this response is
+// safe for writes. Respect the bounded server-provided delay for large albums.
+async function fetchWithRateRetry(path, options) {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(path, options);
+    if (response.status !== 429 || attempt >= 3) return response;
+    const seconds = Number(response.headers?.get('retry-after'));
+    if (!Number.isFinite(seconds) || seconds < 1 || seconds > 65) return response;
+    status(`Сервер ограничил частоту запросов. Продолжим через ${Math.ceil(seconds)} сек…`);
+    await new Promise(resolve => setTimeout(resolve, Math.ceil(seconds) * 1000 + 100));
+  }
+}
 
 async function request(path, { method = 'GET', body, authenticated = true, headers = {} } = {}) {
-  const response = await fetch(path, {
+  const response = await fetchWithRateRetry(path, {
     method, cache: 'no-store', credentials: 'omit',
     headers: { ...(authenticated && accessToken ? { authorization: `Bearer ${accessToken}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
-    const error = new Error(response.status === 401 ? 'Войдите снова: сессия завершилась.' : response.status === 404 ? 'Альбом недоступен: проверьте приглашение или попробуйте позже.' : 'Не удалось выполнить запрос. Попробуйте позже.');
+    const error = new Error(response.status === 401 ? 'Войдите снова: сессия завершилась.' : response.status === 404 ? 'Альбом недоступен: проверьте приглашение или попробуйте позже.' : response.status === 429 ? 'Слишком много запросов. Подождите и повторите.' : 'Не удалось выполнить запрос. Попробуйте позже.');
     error.status = response.status;
     throw error;
   }
@@ -122,6 +135,28 @@ async function loadCover(albumId, currentSelection) {
   } catch { /* Keep the clearly labelled placeholder if cover fetch fails. */ }
 }
 
+$('register-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!safeOrigin) { status('Для регистрации требуется защищённое HTTPS-соединение.'); return; }
+  const form = event.currentTarget;
+  const email = form.elements.email.value;
+  $('register-button').disabled = true;
+  let created = false;
+  try {
+    status('Создаём аккаунт…');
+    const session = await request('/api/v2/auth/register', { method: 'POST', body: { email, password: form.elements.password.value, displayName: form.elements.displayName.value }, authenticated: false });
+    created = true;
+    // Registration issues a refresh token. Revoke it; do not retain a session.
+    await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: session.refreshToken }, authenticated: false });
+    form.reset();
+    $('login-form').elements.email.value = email;
+    form.closest('details').open = false;
+    status('Аккаунт создан. Теперь войдите со своим паролем.');
+  } catch (error) {
+    status(created ? 'Аккаунт создан, но не удалось завершить сессию регистрации. Попробуйте войти позже.' : error.status === 403 ? 'Регистрация сейчас закрыта администратором.' : error.status === 409 ? 'Аккаунт с такой почтой уже существует.' : error.status === 429 ? 'Слишком много запросов. Подождите и повторите.' : 'Не удалось создать аккаунт. Проверьте данные и доступность сервера.');
+  } finally { form.elements.password.value = ''; $('register-button').disabled = false; }
+});
+
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!safeOrigin) { status('Для входа требуется защищённое HTTPS-соединение.'); return; }
@@ -211,7 +246,7 @@ $('upload-form').addEventListener('submit', async event => {
         status(`Загружаем: ${item.title}`);
         const intent = await request('/api/v2/uploads', { method: 'POST', headers: { 'Idempotency-Key': item.key }, body: { title: item.title, artistDisplay: state.artist, contentType: item.contentType, sizeBytes: item.file.size } });
         item.uploadId = intent.uploadId; item.trackId = intent.trackId;
-        const uploaded = await fetch(`/api/v2/uploads/${encodeURIComponent(item.uploadId)}/content`, { method: 'PUT', headers: { 'Content-Type': item.contentType, authorization: `Bearer ${accessToken}` }, body: item.file, credentials: 'omit', cache: 'no-store' });
+        const uploaded = await fetchWithRateRetry(`/api/v2/uploads/${encodeURIComponent(item.uploadId)}/content`, { method: 'PUT', headers: { 'Content-Type': item.contentType, authorization: `Bearer ${accessToken}` }, body: item.file, credentials: 'omit', cache: 'no-store' });
         if (!uploaded.ok) throw new Error('Не удалось передать файл. Повторите попытку.');
         item.uploaded = true; updateProgress(state);
       }

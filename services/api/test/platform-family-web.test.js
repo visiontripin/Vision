@@ -10,11 +10,12 @@ const trackId = 'abc12345-2222-4222-8222-222222222222';
 const accountId = 'abc12345-3333-4333-8333-333333333333';
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
-function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false } = {}) {
+function fixture({ logoutFails = false, origin = 'https://private.test', uploader = false, uploadFailsOnce = false, registrationDisabled = false, rateLimitOnce = false } = {}) {
   const dom = new JSDOM(html, { url: `${origin}/family?album=${albumId}`, runScripts: 'outside-only' });
   const { window } = dom;
   const calls = [];
   let failedUpload = false;
+  let rateLimited = false;
   window.URL.createObjectURL = () => 'blob:https://private.test/cover';
   window.URL.revokeObjectURL = () => {};
   window.HTMLMediaElement.prototype.pause = function () {};
@@ -23,11 +24,15 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
   window.fetch = async (url, options) => {
     calls.push({ url, options });
     let data;
-    if (url === '/api/v2/auth/login') data = { accessToken: 'access-secret', refreshToken: 'refresh-secret', user: { id: accountId, displayName: '<b>Listener</b>', role: uploader ? 'artist' : 'listener' } };
+    if (url === '/api/v2/auth/register') {
+      if (registrationDisabled) return { ok: false, status: 403 };
+      data = { accessToken: 'registered-access', refreshToken: 'registered-refresh', user: { id: accountId } };
+    } else if (url === '/api/v2/auth/login') data = { accessToken: 'access-secret', refreshToken: 'refresh-secret', user: { id: accountId, displayName: '<b>Listener</b>', role: uploader ? 'artist' : 'listener' } };
     else if (url === '/api/v2/auth/logout') {
       if (logoutFails) return { ok: false, status: 503 };
       data = { ok: true };
     } else if (url === '/api/v2/uploads') {
+      if (rateLimitOnce && !rateLimited) { rateLimited = true; return { ok: false, status: 429, headers: { get: () => '1' } }; }
       const payload = JSON.parse(options.body);
       const isFirst = payload.title === 'one';
       data = { uploadId: isFirst ? 'upload-one' : 'upload-two', trackId: isFirst ? trackId : accountId, upload: { url: `https://private-storage.test/${payload.title}`, method: 'PUT' } };
@@ -136,5 +141,57 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     f.document.getElementById('revoke-link').click(); await tick();
     assert.equal(f.calls.at(-1).options.method, 'DELETE');
     assert.equal(f.document.getElementById('share-result').hidden, true);
+  } finally { f.close(); }
+});
+
+
+test('users create their own account explicitly and are asked to sign in', async () => {
+  const f = fixture();
+  try {
+    assert.equal(f.calls.length, 0, 'loading the page never creates an account');
+    const form = f.document.getElementById('register-form');
+    form.elements.displayName.value = 'New user'; form.elements.email.value = 'new@example.test'; form.elements.password.value = 'a long private password';
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick();
+    assert.deepEqual(f.calls.map(c => c.url), ['/api/v2/auth/register', '/api/v2/auth/logout']);
+    assert.deepEqual(JSON.parse(f.calls[0].options.body), { email: 'new@example.test', password: 'a long private password', displayName: 'New user' });
+    assert.equal(JSON.parse(f.calls[1].options.body).refreshToken, 'registered-refresh');
+    assert.equal(form.elements.password.value, '');
+    assert.equal(f.document.getElementById('login-form').elements.email.value, 'new@example.test');
+    assert.equal(f.document.getElementById('album-panel').hidden, true);
+    assert.equal(f.window.localStorage.length, 0);
+  } finally { f.close(); }
+});
+
+test('closed registration and insecure origins fail without creating accounts', async () => {
+  for (const options of [{ registrationDisabled: true }, { origin: 'http://remote.example.test' }]) {
+    const f = fixture(options);
+    try {
+      const form = f.document.getElementById('register-form');
+      form.elements.email.value = 'new@example.test'; form.elements.displayName.value = 'New'; form.elements.password.value = 'very long password';
+      form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+      await tick(); await tick();
+      assert.match(f.document.getElementById('status').textContent, options.registrationDisabled ? /закрыта/ : /HTTPS/);
+      if (options.origin) assert.equal(f.calls.length, 0);
+      else assert.equal(form.elements.password.value, '');
+    } finally { f.close(); }
+  }
+});
+
+test('upload respects a server rate limit and retries the same intent safely', async () => {
+  const f = fixture({ uploader: true, rateLimitOnce: true });
+  try {
+    f.window.setTimeout = callback => { queueMicrotask(callback); return 1; };
+    await login(f);
+    const form = f.document.getElementById('upload-form');
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
+    Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick(); await tick();
+    const intents = f.calls.filter(c => c.url === '/api/v2/uploads');
+    assert.equal(intents.length, 2);
+    assert.equal(intents[0].options.headers['Idempotency-Key'], intents[1].options.headers['Idempotency-Key']);
+    assert.equal(f.document.getElementById('share-result').hidden, false);
   } finally { f.close(); }
 });
