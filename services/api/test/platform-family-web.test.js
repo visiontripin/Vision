@@ -31,8 +31,8 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
       const payload = JSON.parse(options.body);
       const isFirst = payload.title === 'one';
       data = { uploadId: isFirst ? 'upload-one' : 'upload-two', trackId: isFirst ? trackId : accountId, upload: { url: `https://private-storage.test/${payload.title}`, method: 'PUT' } };
-    } else if (String(url).startsWith('https://private-storage.test/')) {
-      if (uploadFailsOnce && String(url).endsWith('/two') && !failedUpload) { failedUpload = true; return { ok: false, status: 503 }; }
+    } else if (String(url).startsWith('/api/v2/uploads/') && String(url).endsWith('/content')) {
+      if (uploadFailsOnce && String(url).includes('upload-two') && !failedUpload) { failedUpload = true; return { ok: false, status: 503 }; }
       return { ok: true, status: 200 };
     } else if (String(url).startsWith('/api/v2/uploads/') && String(url).endsWith('/complete')) data = { status: 'queued' };
     else if (url === '/api/v2/album-drafts') data = { id: albumId };
@@ -118,12 +118,12 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
     await tick(); await tick(); await tick();
     assert.match(f.document.getElementById('status').textContent, /Не удалось передать файл/);
-    assert.equal(f.calls.filter(call => call.url === 'https://private-storage.test/one').length, 1);
+    assert.equal(f.calls.filter(call => call.url === '/api/v2/uploads/upload-one/content').length, 1);
     assert.equal(f.calls.filter(call => call.url === '/api/v2/album-drafts').length, 0);
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
     await tick(); await tick(); await tick();
-    assert.equal(f.calls.filter(call => call.url === 'https://private-storage.test/one').length, 1);
-    assert.equal(f.calls.filter(call => call.url === 'https://private-storage.test/two').length, 2);
+    assert.equal(f.calls.filter(call => call.url === '/api/v2/uploads/upload-one/content').length, 1);
+    assert.equal(f.calls.filter(call => call.url === '/api/v2/uploads/upload-two/content').length, 2);
     const intents = f.calls.filter(call => call.url === '/api/v2/uploads' && JSON.parse(call.options.body).title === 'two');
     assert.equal(intents.length, 2);
     assert.equal(intents[0].options.headers['Idempotency-Key'], intents[1].options.headers['Idempotency-Key']);
@@ -132,7 +132,7 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     assert.deepEqual(JSON.parse(grant.options.body), { recipientId: trackId, rightsConfirmed: true, durationDays: 30 });
     assert.equal(f.document.getElementById('share-result').hidden, false);
     assert.equal(f.document.getElementById('share-link').value, `https://private.test/family?album=${albumId}`);
-    assert.equal(f.calls.find(call => call.url === 'https://private-storage.test/one').options.headers.authorization, undefined);
+    assert.equal(f.calls.find(call => call.url === '/api/v2/uploads/upload-one/content').options.headers.authorization, 'Bearer access-secret');
     f.document.getElementById('revoke-link').click(); await tick();
     assert.equal(f.calls.at(-1).options.method, 'DELETE');
     assert.equal(f.document.getElementById('share-result').hidden, true);

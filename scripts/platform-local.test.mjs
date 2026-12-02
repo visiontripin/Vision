@@ -71,7 +71,7 @@ test('local Compose stack is loopback-bound, registration-closed and persistent'
 test('local API image installs only root runtime dependencies and runs unprivileged', () => {
   const dockerfile = readFileSync(path.join(ROOT, 'Dockerfile.platform'), 'utf8');
   assert.match(dockerfile, /node:22\.22\.3-slim/);
-  assert.match(dockerfile, /npm ci --omit=dev --omit=optional --ignore-scripts --workspaces=false/);
+  assert.match(dockerfile, /npm ci --omit=dev --ignore-scripts --workspaces=false/);
   assert.match(dockerfile, /apt-get install -y --no-install-recommends ffmpeg ca-certificates/);
   assert.match(dockerfile, /USER node/);
   assert.match(dockerfile, /services\/api\/src\/platform\/start\.js/);

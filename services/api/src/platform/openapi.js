@@ -429,6 +429,10 @@ export const PLATFORM_OPENAPI = {
         },
       },
     },
+    '/api/v2/uploads/{id}/content': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      put: { operationId: 'uploadPrivateIntentContent', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Same-origin upload of exactly the intent size and declared audio type; the intent must still be pending. A Content-Length is required.', requestBody: { required: true, content: { 'audio/mpeg': { schema: { type: 'string', format: 'binary' } }, 'audio/mp4': { schema: { type: 'string', format: 'binary' } }, 'audio/ogg': { schema: { type: 'string', format: 'binary' } } } }, responses: { 200: { description: 'Bytes copied to private quarantine storage; complete the intent separately.' }, 400: { description: 'Size or type mismatch.' }, 401: { description: 'Authentication required.' }, 403: { description: 'Caller does not own the intent.' }, 404: { description: 'Feature disabled or intent not found.' }, 409: { description: 'Intent expired or already completed.' } } },
+    },
     '/api/v2/uploads/{id}/complete': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       post: {

@@ -27,7 +27,7 @@ import {
 } from './identity.js';
 import { PLATFORM_OPENAPI } from './openapi.js';
 import { getPlatformSchemaStatus, PLATFORM_SCHEMA_VERSION } from './migrations.js';
-import { completeUploadIntent, createUploadIntent } from './upload.js';
+import { completeUploadIntent, createUploadIntent, uploadIntentContent } from './upload.js';
 import { createTrackMediaUrl } from './media.js';
 import { createPlaybackSession, ingestPlayEvents, revokePlaybackSession } from './events.js';
 import { getRecommendations } from './recsys.js';
@@ -129,7 +129,7 @@ function requestRateLimitPolicies(method, pathname, matches) {
   if (pathname === '/api/v2/catalog' || matches.trackMediaMatch || (matches.trackMatch && method === 'GET')) {
     return [PLATFORM_RATE_LIMIT_POLICIES.publicReadIp];
   }
-  if (pathname === '/api/v2/uploads' || matches.uploadCompleteMatch) return [PLATFORM_RATE_LIMIT_POLICIES.uploadIp];
+  if (pathname === '/api/v2/uploads' || matches.uploadCompleteMatch || matches.uploadContentMatch) return [PLATFORM_RATE_LIMIT_POLICIES.uploadIp];
   if (pathname === '/api/v2/events') return [PLATFORM_RATE_LIMIT_POLICIES.eventIp];
   if (pathname === '/api/v2/claims') return [PLATFORM_RATE_LIMIT_POLICIES.rightsClaimIp];
   if (pathname === '/api/v2/radio/session') return [PLATFORM_RATE_LIMIT_POLICIES.radioSessionIp];
@@ -267,7 +267,7 @@ export function createPlatformServer({
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
-  server.requestTimeout = 30_000;
+  server.requestTimeout = 10 * 60_000;
   server.headersTimeout = 35_000;
   return server;
 }
@@ -298,6 +298,7 @@ async function handleRequest(req, res, context) {
   const trackMatch = /^\/api\/v2\/tracks\/([^/]+)$/.exec(pathname);
   const moderationDecisionMatch = /^\/api\/v2\/moderation\/([^/]+)\/decision$/.exec(pathname);
   const claimCounterMatch = /^\/api\/v2\/claims\/([^/]+)\/counter$/.exec(pathname);
+  const uploadContentMatch = /^\/api\/v2\/uploads\/([^/]+)\/content$/.exec(pathname);
   const uploadCompleteMatch = /^\/api\/v2\/uploads\/([^/]+)\/complete$/.exec(pathname);
   const radioNextMatch = /^\/api\/v2\/radio\/([^/]+)\/next$/.exec(pathname);
   const radioSkipMatch = /^\/api\/v2\/radio\/([^/]+)\/skip$/.exec(pathname);
@@ -305,6 +306,7 @@ async function handleRequest(req, res, context) {
   const playbackSessionRevokeMatch = /^\/api\/v2\/playback\/sessions\/([^/]+)\/revoke$/.exec(pathname);
   try {
     const methods = ROUTE_METHODS.get(pathname)
+      || (uploadContentMatch ? ['PUT'] : undefined)
       || (albumCoverMatch ? ['GET', 'PUT'] : undefined)
       || (sharedAlbumCoverMatch ? ['GET'] : undefined)
       || (albumGrantMatch ? ['POST'] : undefined)
@@ -329,7 +331,7 @@ async function handleRequest(req, res, context) {
     }
 
     const policies = requestRateLimitPolicies(method, pathname, {
-      trackMediaMatch, trackMatch, uploadCompleteMatch,
+      trackMediaMatch, trackMatch, uploadCompleteMatch, uploadContentMatch,
     });
     const addressSubject = requestAddressSubject(req);
     for (const policy of policies) {
@@ -578,6 +580,12 @@ async function handleRequest(req, res, context) {
       sendJson(res, 201, await createUploadIntent(pool, actor, body, {
         storage, maxUploadBytes, idempotencyKey,
       }));
+      return;
+    }
+    if (uploadContentMatch) {
+      if (!albumDraftsEnabled || !uploadsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      sendJson(res, 200, await uploadIntentContent(pool, uploadContentMatch[1], actor, req, { storage }));
       return;
     }
     if (uploadCompleteMatch) {

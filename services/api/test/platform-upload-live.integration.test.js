@@ -124,6 +124,15 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const stranger = { id: randomUUID() };
     await assert.rejects(getPrivateAlbumDraft(pool, stranger, draft.id), error => error.code === 'not_found' && error.status === 404);
     await assert.rejects(deletePrivateAlbumDraft(pool, stranger, draft.id), error => error.code === 'not_found' && error.status === 404);
+    const proxyPath = `${base}/api/v2/uploads/${intent.data.uploadId}/content`;
+    const strangerUpload = await fetch(proxyPath, { method: 'PUT', headers: { authorization: `Bearer ${second.data.accessToken}`, 'content-type': 'audio/mpeg' }, body: audio });
+    assert.equal(strangerUpload.status, 403);
+    const badType = await fetch(proxyPath, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'audio/wav' }, body: audio });
+    assert.equal(badType.status, 400);
+    const shortUpload = await fetch(proxyPath, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'audio/mpeg' }, body: audio.subarray(1) });
+    assert.equal(shortUpload.status, 400);
+    const sameOrigin = await fetch(proxyPath, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'audio/mpeg' }, body: audio });
+    assert.equal(sameOrigin.status, 200);
     const upload = await fetch(intent.data.upload.url, { method: intent.data.upload.method, headers: intent.data.upload.headers, body: audio });
     assert.equal(upload.status, 200);
     const complete = await request(`/api/v2/uploads/${intent.data.uploadId}/complete`, { method: 'POST', token });

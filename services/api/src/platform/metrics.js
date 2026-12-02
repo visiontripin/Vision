@@ -43,6 +43,7 @@ const DYNAMIC_ROUTES = [
   [/^\/api\/v2\/tracks\/[^/]+$/, '/api/v2/tracks/{id}'],
   [/^\/api\/v2\/moderation\/[^/]+\/decision$/, '/api/v2/moderation/{id}/decision'],
   [/^\/api\/v2\/claims\/[^/]+\/counter$/, '/api/v2/claims/{id}/counter'],
+  [/^\/api\/v2\/uploads\/[^/]+\/content$/, '/api/v2/uploads/{id}/content'],
   [/^\/api\/v2\/uploads\/[^/]+\/complete$/, '/api/v2/uploads/{id}/complete'],
   [/^\/api\/v2\/playback\/sessions\/[^/]+\/revoke$/, '/api/v2/playback/sessions/{id}/revoke'],
   [/^\/api\/v2\/radio\/[^/]+\/(?:next|skip|feedback)$/, '/api/v2/radio/{id}/action'],

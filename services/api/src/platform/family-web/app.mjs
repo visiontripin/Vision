@@ -210,9 +210,7 @@ $('upload-form').addEventListener('submit', async event => {
         status(`Загружаем: ${item.title}`);
         const intent = await request('/api/v2/uploads', { method: 'POST', headers: { 'Idempotency-Key': item.key }, body: { title: item.title, artistDisplay: state.artist, contentType: item.contentType, sizeBytes: item.file.size } });
         item.uploadId = intent.uploadId; item.trackId = intent.trackId;
-        const target = new URL(intent.upload.url);
-        if (!secureUrl(target) || target.username || target.password || (location.protocol === 'https:' && target.protocol !== 'https:') || intent.upload.method !== 'PUT') throw new Error('Небезопасный адрес загрузки.');
-        const uploaded = await fetch(target.href, { method: 'PUT', headers: { 'Content-Type': item.contentType }, body: item.file, credentials: 'omit' });
+        const uploaded = await fetch(`/api/v2/uploads/${encodeURIComponent(item.uploadId)}/content`, { method: 'PUT', headers: { 'Content-Type': item.contentType, authorization: `Bearer ${accessToken}` }, body: item.file, credentials: 'omit', cache: 'no-store' });
         if (!uploaded.ok) throw new Error('Не удалось передать файл. Повторите попытку.');
         item.uploaded = true; updateProgress(state);
       }

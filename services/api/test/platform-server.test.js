@@ -90,7 +90,7 @@ describe('isolated v2 platform HTTP API', () => {
   test('experimental album draft routes are disabled by default', async () => {
     await withServer({}, async base => {
       const id = '8ccf7200-197d-4e0c-a738-f8af221e01e2';
-      for (const [path, method] of [['/api/v2/album-drafts', 'POST'], ['/api/v2/album-drafts', 'GET'], [`/api/v2/album-drafts/${id}`, 'GET'], [`/api/v2/album-drafts/${id}`, 'DELETE'], [`/api/v2/album-drafts/${id}/cover`, 'GET'], [`/api/v2/album-drafts/${id}/cover`, 'PUT'], [`/api/v2/shared-albums/${id}/cover`, 'GET'], [`/api/v2/album-drafts/${id}/access`, 'POST'], [`/api/v2/album-drafts/${id}/access/${id}`, 'DELETE'], [`/api/v2/shared-albums/${id}`, 'GET'], [`/api/v2/shared-albums/${id}/tracks/${id}/media`, 'GET']]) {
+      for (const [path, method] of [['/api/v2/album-drafts', 'POST'], ['/api/v2/album-drafts', 'GET'], [`/api/v2/album-drafts/${id}`, 'GET'], [`/api/v2/album-drafts/${id}`, 'DELETE'], [`/api/v2/uploads/${id}/content`, 'PUT'], [`/api/v2/album-drafts/${id}/cover`, 'GET'], [`/api/v2/album-drafts/${id}/cover`, 'PUT'], [`/api/v2/shared-albums/${id}/cover`, 'GET'], [`/api/v2/album-drafts/${id}/access`, 'POST'], [`/api/v2/album-drafts/${id}/access/${id}`, 'DELETE'], [`/api/v2/shared-albums/${id}`, 'GET'], [`/api/v2/shared-albums/${id}/tracks/${id}/media`, 'GET']]) {
         const result = await request(base, path, { method });
         assert.equal(result.response.status, 404);
       }

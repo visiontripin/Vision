@@ -1,5 +1,7 @@
 // @ts-check
 import { createHash, randomUUID } from 'node:crypto';
+import { Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { PlatformAuthError } from './auth-crypto.js';
 import { requireOwnerOrAdmin, requireRole } from './identity.js';
 
@@ -309,4 +311,49 @@ export async function expirePendingUploadIntents(pool, storage, { nowMs = Date.n
   } finally {
     client.release();
   }
+}
+
+/**
+ * Experimental same-origin upload transport for an existing pending intent.
+ * The transaction locks the intent until storage finishes so completion cannot
+ * race the upload. Browser-supplied owner/key are never trusted.
+ * @param {import('pg').Pool} pool
+ * @param {string} uploadId
+ * @param {{id: string, role: string}} actor
+ * @param {import('node:http').IncomingMessage} request
+ * @param {{storage?: import('./storage.js').PlatformStorage}} [options]
+ */
+export async function uploadIntentContent(pool, uploadId, actor, request, { storage } = {}) {
+  if (typeof uploadId !== 'string' || !UUID.test(uploadId)) throw new PlatformAuthError('not_found', 404, 'Upload intent not found.');
+  if (!storage) throw new PlatformAuthError('storage_unavailable', 503, 'Private media storage is not configured.');
+  const lengthHeader = request.headers['content-length'];
+  const size = typeof lengthHeader === 'string' && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : NaN;
+  const contentType = String(request.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+  if (!Number.isSafeInteger(size) || size < 1) throw inputError('A valid Content-Length is required.');
+  return withTransaction(pool, async client => {
+    const result = await client.query(`SELECT owner_id, object_key, expected_size_bytes, expected_content_type, status, expires_at
+      FROM upload_intents WHERE id=$1 FOR UPDATE`, [uploadId]);
+    const intent = result.rows[0];
+    if (!intent) throw new PlatformAuthError('not_found', 404, 'Upload intent not found.');
+    requireOwnerOrAdmin(actor, intent.owner_id);
+    if (intent.status !== 'pending' || new Date(intent.expires_at).getTime() <= Date.now()) throw conflict('upload_intent_expired', 'Upload intent is no longer active.');
+    if (size !== Number(intent.expected_size_bytes) || contentType !== intent.expected_content_type) throw inputError('Upload size and type must match the intent.');
+    let received = 0;
+    const bounded = new Transform({
+      transform(chunk, _encoding, callback) {
+        received += chunk.length;
+        if (received > size) callback(new Error('Upload length exceeded.'));
+        else callback(null, chunk);
+      },
+      flush(callback) { callback(received === size ? null : new Error('Upload was interrupted.')); },
+    });
+    const receiving = pipeline(request, bounded);
+    try {
+      await Promise.all([receiving, storage.putPrivateObject({ key: intent.object_key, body: bounded, contentType, contentLength: size })]);
+    } catch (error) {
+      bounded.destroy();
+      throw error;
+    }
+    return { ok: true };
+  });
 }
