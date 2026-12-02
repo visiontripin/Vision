@@ -71,7 +71,7 @@ test('local Compose stack is loopback-bound, registration-closed and persistent'
 test('local API image installs only root runtime dependencies and runs unprivileged', () => {
   const dockerfile = readFileSync(path.join(ROOT, 'Dockerfile.platform'), 'utf8');
   assert.match(dockerfile, /node:22\.22\.3-slim/);
-  assert.match(dockerfile, /npm ci --omit=dev --omit=optional --ignore-scripts --workspaces=false/);
+  assert.match(dockerfile, /npm ci --omit=dev --ignore-scripts --workspaces=false/);
   assert.match(dockerfile, /apt-get install -y --no-install-recommends ffmpeg ca-certificates/);
   assert.match(dockerfile, /USER node/);
   assert.match(dockerfile, /services\/api\/src\/platform\/start\.js/);
@@ -83,4 +83,50 @@ test('local secret file is excluded from Git and the Docker build context', () =
   const dockerignore = readFileSync(path.join(ROOT, '.dockerignore'), 'utf8');
   assert.match(gitignore, /^\.env\.platform\.local$/m);
   assert.match(dockerignore, /^\.env\.\*$/m);
+});
+
+test('experimental family mode is explicit and the standard stack remains loopback-only', () => {
+  assert.equal(compose.services.api.environment.PLATFORM_LOCAL_FAMILY_MODE, '${PLATFORM_LOCAL_FAMILY_MODE:-0}');
+  assert.deepEqual(compose.services.api.ports, ['127.0.0.1:4400:4400']);
+  assert.deepEqual(compose.services['family-gateway'].ports, ['127.0.0.1:4402:4402']);
+  assert.deepEqual(compose.services['family-gateway'].profiles, ['family-gateway']);
+  assert.equal(compose.services.api.environment.PLATFORM_REGISTRATION_ENABLED, '0');
+  const script = readFileSync(path.join(ROOT, 'scripts/platform-local.mjs'), 'utf8');
+  assert.match(script, /PLATFORM_LOCAL_FAMILY_MODE: family \? '1' : '0'/);
+  assert.match(script, /family-invite/);
+  const issuer = readFileSync(path.join(ROOT, 'services/api/src/platform/family-invite-local.js'), 'utf8');
+  assert.match(issuer, /PLATFORM_LOCAL_FAMILY_MODE !== '1'/);
+  assert.doesNotMatch(issuer, /console\.log/);
+});
+
+
+test('Windows manager prepares and checks Pages only through a loopback gateway', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /StartStack\(true, pages: true\)/);
+  assert.match(manager, /pages \? "up-family-gateway"/);
+  assert.match(manager, /http:\/\/127\.0\.0\.1:4402\/api\/v2\/auth\/login/);
+  assert.match(manager, /https:\/\/visiontripin\.github\.io/);
+  assert.match(manager, /не создаёт HTTPS-туннель/);
+  assert.doesNotMatch(manager, /tailscale funnel|cloudflared tunnel/i);
+});
+
+test('Tailscale address preparation is read-only and does not open a tunnel', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /https:\/\/tailscale\.com\/download\/windows/);
+  assert.match(manager, /info\.ArgumentList\.Add\("status"\)/);
+  assert.match(manager, /info\.ArgumentList\.Add\("--peers=false"\)/);
+  assert.match(manager, /TailscaleDiscovery\.OriginFromStatus/);
+  assert.match(manager, /BackendState/);
+  assert.match(manager, /ts\\\.net/);
+  assert.doesNotMatch(manager, /ArgumentList\.Add\("(?:funnel|serve|up|set)"\)/);
+});
+
+test('failed Windows startup gives non-destructive port-conflict guidance', () => {
+  const manager = readFileSync(path.join(ROOT, 'tools/platform-manager/Program.cs'), 'utf8');
+  assert.match(manager, /else DiagnosePortConflicts\(pages\)/);
+  assert.match(manager, /GetActiveTcpListeners/);
+  assert.match(manager, /new\[\] \{ 9001, 4400, 4402 \}/);
+  assert.match(manager, /не определяет владельца порта/);
+  assert.match(manager, /Docker volumes не удаляйте/);
+  assert.doesNotMatch(manager, /docker.*(?:kill|prune)/i);
 });

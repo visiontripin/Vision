@@ -6,6 +6,7 @@ import { vector } from '@electric-sql/pglite-pgvector';
 import openapiTS from 'openapi-typescript';
 import { createPlatformServer } from '../src/platform/server.js';
 import { createInMemoryRateLimiter } from '../src/platform/rate-limit.js';
+import { createFamilyRegistrationInvitation } from '../src/platform/family-registration.js';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../src/platform/migrations/', import.meta.url));
@@ -62,14 +63,95 @@ after(async () => {
 });
 
 describe('isolated v2 platform HTTP API', () => {
+  test('family listener assets require both experimental flags and are served with a strict CSP', async () => {
+    for (const options of [{}, { familyUiEnabled: true }, { albumDraftsEnabled: true }]) {
+      await withServer(options, async base => {
+        for (const path of ['/family', '/family/app.mjs', '/family/style.css']) {
+          assert.equal((await fetch(base + path)).status, 404);
+        }
+      });
+    }
+    await withServer({ familyUiEnabled: true, albumDraftsEnabled: true }, async base => {
+      const page = await fetch(base + '/family?album=abc');
+      assert.equal(page.status, 200);
+      assert.match(page.headers.get('content-type'), /text\/html/);
+      assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+      assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+      assert.equal(page.headers.get('cache-control'), 'no-store');
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(await page.text(), /ЧАСТНАЯ БИБЛИОТЕКА/);
+      const js = await fetch(base + '/family/app.mjs');
+      assert.equal(js.status, 200); assert.match(js.headers.get('content-type'), /javascript/);
+      const css = await fetch(base + '/family/style.css');
+      assert.equal(css.status, 200); assert.match(css.headers.get('content-type'), /text\/css/);
+      assert.equal((await fetch(base + '/family/not-an-asset')).status, 404);
+    });
+  });
+
+  test('invited registration is separately gated and consumes one code', async () => {
+    const invite = await createFamilyRegistrationInvitation(pool, { storageLimitBytes: 2048, monthlyUploadLimit: 3, expiresInHours: 1 });
+    const body = { email: 'invited-http@example.test', displayName: 'Invited', password: 'a private strong password', invitationCode: invite.code };
+    await withServer({ registrationEnabled: true }, async base => {
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body })).response.status, 403);
+    });
+    await withServer({ familyInvitationsEnabled: true }, async base => {
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body: { ...body, invitationCode: '' } })).response.status, 403);
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body: { ...body, invitationCode: undefined } })).response.status, 403);
+      const created = await request(base, '/api/v2/auth/register-invited', { method: 'POST', body });
+      assert.equal(created.response.status, 201);
+      assert.equal(created.body.user.email, body.email);
+      assert.equal((await request(base, '/api/v2/auth/register-invited', { method: 'POST', body: { ...body, email: 'reuse@example.test' } })).response.status, 403);
+      const quota = await pool.query('SELECT storage_limit_bytes, monthly_upload_limit FROM user_quotas WHERE user_id=$1', [created.body.user.id]);
+      assert.equal(Number(quota.rows[0].storage_limit_bytes), 2048);
+      assert.equal(quota.rows[0].monthly_upload_limit, 3);
+    });
+  });
+
+  test('Pages CORS is disabled by default and tightly limits origin, routes, methods and headers', async () => {
+    const trusted = 'https://visiontripin.github.io';
+    const preflight = async (base, path, origin, method = 'POST', headers = 'authorization,content-type') => fetch(base + path, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': method, 'access-control-request-headers': headers } });
+    await withServer({}, async base => {
+      const disabled = await preflight(base, '/api/v2/auth/login', trusted);
+      assert.notEqual(disabled.status, 204);
+      assert.equal(disabled.headers.get('access-control-allow-origin'), null);
+    });
+    await withServer({ pagesCorsEnabled: true }, async base => {
+      const ok = await preflight(base, '/api/v2/auth/login', trusted);
+      assert.equal(ok.status, 204);
+      assert.equal(ok.headers.get('access-control-allow-origin'), trusted);
+      assert.equal(ok.headers.get('access-control-allow-credentials'), null);
+      assert.match(ok.headers.get('vary'), /Origin/);
+      const wrong = await preflight(base, '/api/v2/auth/login', 'https://evil.example');
+      assert.notEqual(wrong.status, 204);
+      assert.equal(wrong.headers.get('access-control-allow-origin'), null);
+      assert.equal((await preflight(base, '/api/v2/auth/login', trusted, 'DELETE')).status, 403);
+      assert.equal((await preflight(base, '/api/v2/auth/login', trusted, 'POST', 'x-evil')).status, 403);
+      const nonFamily = await preflight(base, '/api/v2/admin/claims', trusted, 'GET', 'authorization');
+      assert.equal(nonFamily.headers.get('access-control-allow-origin'), null);
+      const direct = await fetch(base + '/api/v2/auth/login', { method: 'POST', headers: { origin: trusted, 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(direct.headers.get('access-control-allow-origin'), trusted);
+      assert.match(direct.headers.get('access-control-expose-headers'), /Retry-After/);
+    });
+  });
+
+  test('experimental album draft routes are disabled by default', async () => {
+    await withServer({}, async base => {
+      const id = '8ccf7200-197d-4e0c-a738-f8af221e01e2';
+      for (const [path, method] of [['/api/v2/album-drafts', 'POST'], ['/api/v2/album-drafts', 'GET'], [`/api/v2/album-drafts/${id}`, 'GET'], [`/api/v2/album-drafts/${id}`, 'DELETE'], [`/api/v2/uploads/${id}/content`, 'PUT'], [`/api/v2/album-drafts/${id}/cover`, 'GET'], [`/api/v2/album-drafts/${id}/cover`, 'PUT'], [`/api/v2/shared-albums/${id}/cover`, 'GET'], [`/api/v2/album-drafts/${id}/access`, 'POST'], [`/api/v2/album-drafts/${id}/access/${id}`, 'DELETE'], [`/api/v2/shared-albums/${id}`, 'GET'], [`/api/v2/shared-albums/${id}/tracks/${id}/media`, 'GET']]) {
+        const result = await request(base, path, { method });
+        assert.equal(result.response.status, 404);
+      }
+    });
+  });
+
   test('health and OpenAPI are served from the isolated platform process', async () => {
     await withServer({ registrationEnabled: false }, async (base) => {
       const health = await request(base, '/api/v2/health');
       assert.equal(health.response.status, 200);
       assert.equal(health.body.schemaReady, true);
       assert.equal(health.body.rateLimitReady, true);
-      assert.equal(health.body.migration, '008_playback_sessions.sql');
-      assert.equal(health.body.requiredMigration, '008_playback_sessions.sql');
+      assert.equal(health.body.migration, '012_family_registration_invitations.sql');
+      assert.equal(health.body.requiredMigration, '012_family_registration_invitations.sql');
       assert.ok(health.response.headers.get('x-request-id'));
       assert.equal(health.response.headers.get('cache-control'), 'no-store');
 
@@ -89,6 +171,11 @@ describe('isolated v2 platform HTTP API', () => {
       assert.ok(openapi.body.paths['/api/v2/claims/{id}/counter'].post);
       assert.ok(openapi.body.paths['/api/v2/admin/claims'].get);
       assert.ok(openapi.body.paths['/api/v2/uploads'].post);
+      assert.ok(openapi.body.paths['/api/v2/album-drafts'].post);
+      assert.ok(openapi.body.paths['/api/v2/album-drafts'].get);
+      assert.ok(openapi.body.paths['/api/v2/album-drafts/{id}'].delete);
+      assert.ok(openapi.body.paths['/api/v2/album-drafts/{id}/access'].post);
+      assert.ok(openapi.body.paths['/api/v2/shared-albums/{id}/tracks/{trackId}/media'].get);
       assert.ok(openapi.body.paths['/api/v2/uploads/{id}/complete'].post);
       assert.ok(openapi.body.paths['/api/v2/playback/sessions'].post);
       assert.ok(openapi.body.paths['/api/v2/playback/sessions/{sessionId}/revoke'].post);
@@ -161,7 +248,7 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 503);
       assert.equal(health.body.schemaReady, false);
       assert.equal(health.body.migration, '007_tts_cost_ledger.sql');
-      assert.equal(health.body.requiredMigration, '008_playback_sessions.sql');
+      assert.equal(health.body.requiredMigration, '012_family_registration_invitations.sql');
     });
   });
 
@@ -350,6 +437,66 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(response.status, 503);
       assert.equal(body.error.code, 'rate_limit_unavailable');
       assert.ok(response.headers.get('x-request-id'));
+    });
+  });
+
+  test('experimental album endpoints enforce ownership and preserve track order', async () => {
+    await withServer({ registrationEnabled: true, albumDraftsEnabled: true }, async base => {
+      const owner = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-owner@example.test', password: 'album owner password long', displayName: 'Owner' } });
+      const other = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-other@example.test', password: 'album other password long', displayName: 'Other' } });
+      assert.equal(owner.response.status, 201); assert.equal(other.response.status, 201);
+      const first = (await pool.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'One', 'Owner') RETURNING id", [owner.body.user.id])).rows[0].id;
+      const second = (await pool.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'Two', 'Owner') RETURNING id", [owner.body.user.id])).rows[0].id;
+      const body = { title: ' Album ', artistDisplay: ' Owner ', trackIds: [second, first] };
+      assert.equal((await request(base, '/api/v2/album-drafts', { method: 'POST', body })).response.status, 401);
+      assert.equal((await request(base, '/api/v2/album-drafts', { method: 'POST', body, token: other.body.accessToken })).response.status, 404);
+      assert.equal((await request(base, '/api/v2/album-drafts', { method: 'POST', body: { ...body, ownerId: owner.body.user.id }, token: owner.body.accessToken })).response.status, 400);
+      const created = await request(base, '/api/v2/album-drafts', { method: 'POST', body, token: owner.body.accessToken });
+      assert.equal(created.response.status, 201); assert.equal(created.body.title, 'Album');
+      const path = `/api/v2/album-drafts/${created.body.id}`;
+      assert.equal((await request(base, path, { token: other.body.accessToken })).response.status, 404);
+      assert.equal((await request(base, path, { method: 'DELETE', token: other.body.accessToken })).response.status, 404);
+      const read = await request(base, path, { token: owner.body.accessToken });
+      assert.deepEqual(read.body.tracks.map(track => [track.id, track.position]), [[second, 1], [first, 2]]);
+      assert.equal((await request(base, '/api/v2/album-drafts', { method: 'POST', body, token: owner.body.accessToken })).response.status, 409);
+      assert.equal((await request(base, path, { method: 'DELETE', token: owner.body.accessToken })).response.status, 200);
+      assert.equal((await request(base, path, { token: owner.body.accessToken })).response.status, 404);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM tracks WHERE id = ANY($1::uuid[])', [[first, second]])).rows[0].n, 2);
+    });
+  });
+
+  test('experimental draft listing is owner-scoped, paginated and validates cursors', async () => {
+    await withServer({ registrationEnabled: true, albumDraftsEnabled: true }, async base => {
+      const owner = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-list-owner@example.test', password: 'album owner password long', displayName: 'Owner' } });
+      const other = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-list-other@example.test', password: 'album other password long', displayName: 'Other' } });
+      const token = owner.body.accessToken;
+      const drafts = await pool.query(`INSERT INTO album_drafts (owner_id, title, artist_display, created_at) VALUES
+        ($1, 'A', 'Owner', '2026-01-01 00:00:00.000001+00'),
+        ($1, 'B', 'Owner', '2026-01-01 00:00:00.000002+00'),
+        ($1, 'C', 'Owner', '2026-01-01 00:00:00.000002+00'),
+        ($2, 'Secret', 'Other', '2026-01-02 00:00:00+00') RETURNING id, owner_id`, [owner.body.user.id, other.body.user.id]);
+      const ownIds = drafts.rows.filter(row => row.owner_id === owner.body.user.id).map(row => row.id);
+      const secret = drafts.rows.find(row => row.owner_id === other.body.user.id).id;
+      assert.equal((await request(base, '/api/v2/album-drafts')).response.status, 401);
+      for (const query of ['limit=0', 'limit=101', 'limit=01', 'after=no', 'limit=1&limit=2', 'ownerId=x', `after=${secret}`]) {
+        assert.equal((await request(base, `/api/v2/album-drafts?${query}`, { token })).response.status, 400, query);
+      }
+      const seen = [];
+      let cursor = null;
+      do {
+        const response = await request(base, `/api/v2/album-drafts?limit=1${cursor ? `&after=${cursor}` : ''}`, { token });
+        assert.equal(response.response.status, 200);
+        assert.equal(response.body.items.length, 1);
+        seen.push(response.body.items[0].id);
+        cursor = response.body.nextCursor;
+      } while (cursor);
+      assert.deepEqual(new Set(seen), new Set(ownIds));
+      assert.equal(seen.length, 3);
+      assert.equal(seen.at(-1), ownIds[0], 'microsecond precision must be preserved between pages');
+      assert.equal((await request(base, `/api/v2/album-drafts/${seen[0]}`, { method: 'DELETE', token })).response.status, 200);
+      assert.equal((await request(base, `/api/v2/album-drafts?after=${seen[0]}`, { token })).response.status, 400);
+      const otherList = await request(base, '/api/v2/album-drafts', { token: other.body.accessToken });
+      assert.deepEqual(otherList.body.items.map(item => item.id), [secret]);
     });
   });
 

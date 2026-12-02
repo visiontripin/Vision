@@ -24,6 +24,9 @@ export const PLATFORM_OPENAPI = {
     '/api/v2/openapi.json': {
       get: { operationId: 'getPlatformOpenApi', responses: { 200: { description: 'This OpenAPI document.' } } },
     },
+    '/api/v2/auth/register-invited': {
+      post: { operationId: 'registerInvitedAccount', description: 'Experimental, disabled by default. A self-selected account and bounded quota are created atomically only with a valid, unexpired, single-use registration invitation. This does not grant album access.', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, required: ['email', 'password', 'displayName', 'invitationCode'], properties: { email: { type: 'string', format: 'email' }, password: { type: 'string', minLength: 12 }, displayName: { type: 'string', minLength: 1, maxLength: 120 }, invitationCode: { type: 'string', minLength: 43, maxLength: 43 } } } } } }, responses: { 201: { description: 'Account created; response includes short-lived access and refresh tokens.' }, 400: { description: 'Invalid input.' }, 403: { description: 'Feature disabled or invitation invalid, expired or consumed.' }, 409: { description: 'Email already in use.' } } },
+    },
     '/api/v2/auth/register': {
       post: {
         operationId: 'registerWithPassword',
@@ -335,6 +338,93 @@ export const PLATFORM_OPENAPI = {
         },
       },
     },
+    '/api/v2/album-drafts': {
+      get: {
+        operationId: 'listPrivateAlbumDrafts', security: [{ bearerAuth: [] }],
+        description: 'Experimental, disabled by default. Owner-only keyset pagination in descending creation time and ID order. The cursor is the ID of an existing owned draft; if deleted, restart pagination. Concurrent changes are not a snapshot.',
+        parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 } }, { name: 'after', in: 'query', schema: { type: 'string', format: 'uuid' } }],
+        responses: { 200: { description: 'Page of private draft summaries.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraftPage' } } } }, 400: { description: 'Invalid query or unavailable cursor.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled.' } },
+      },
+      post: {
+        operationId: 'createPrivateAlbumDraft', security: [{ bearerAuth: [] }],
+        description: 'Experimental; disabled in deployed configuration. Creates a private draft from existing owned quarantined tracks, not a batch upload or publication. Repeated requests conflict rather than being idempotent.',
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraftCreate' } } } },
+        responses: {
+          201: { description: 'Private draft created.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraftCreated' } } } },
+          400: { description: 'Invalid metadata or track state.' }, 401: { description: 'Authentication required.' },
+          404: { description: 'Feature disabled or track not found.' }, 409: { description: 'A track already belongs to a draft.' },
+        },
+      },
+    },
+    '/api/v2/album-drafts/{id}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: {
+        operationId: 'getPrivateAlbumDraft', security: [{ bearerAuth: [] }],
+        description: 'Owner-only experimental read. Track status and visibility can change independently and do not imply album publication.',
+        responses: { 200: { description: 'Private draft and current track states.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumDraft' } } } }, 400: { description: 'Invalid ID.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or draft not found.' } },
+      },
+      delete: {
+        operationId: 'deletePrivateAlbumDraft', security: [{ bearerAuth: [] }],
+        description: 'Owner-only experimental deletion; tracks and media are not deleted.',
+        responses: { 200: { description: 'Draft deleted.', content: { 'application/json': { schema: { type: 'object', required: ['ok'], properties: { ok: { const: true } } } } } }, 400: { description: 'Invalid ID.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or draft not found.' } },
+      },
+    },
+    '/api/v2/album-drafts/{id}/cover': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      put: { operationId: 'putPrivateAlbumCover', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Owner sends a PNG, JPEG or WebP (max 8 MiB); server decodes and stores a bounded, metadata-stripped JPEG in private storage, charged to quota.', requestBody: { required: true, content: { 'image/png': { schema: { type: 'string', format: 'binary' } }, 'image/jpeg': { schema: { type: 'string', format: 'binary' } }, 'image/webp': { schema: { type: 'string', format: 'binary' } } } }, responses: { 200: { description: 'Private cover stored.', content: { 'application/json': { schema: { type: 'object', required: ['contentType', 'sizeBytes'], properties: { contentType: { const: 'image/jpeg' }, sizeBytes: { type: 'integer' } } } } } }, 400: { description: 'Invalid image.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album not found.' }, 413: { description: 'Input or storage quota exceeded.' } } },
+      get: { operationId: 'getPrivateAlbumCover', security: [{ bearerAuth: [] }], responses: { 200: { description: 'Owner-only JPEG.', content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or cover unavailable.' } } },
+    },
+    '/api/v2/shared-albums/{id}/cover': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: { operationId: 'getAccountSharedAlbumCover', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Returns cover only for a granted account while the entire album is eligible.', responses: { 200: { description: 'Private JPEG.', content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or cover unavailable.' } } },
+    },
+    '/api/v2/album-drafts/{id}/access': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      post: {
+        operationId: 'grantPrivateAlbumAccountAccess', security: [{ bearerAuth: [] }],
+        description: 'Experimental and disabled by default. Owner grants an existing active account temporary access after confirming rights; no public publication.',
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumAccountGrantRequest' } } } },
+        responses: { 200: { description: 'Access granted or renewed.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AlbumAccountGrant' } } } }, 400: { description: 'Invalid input or rights not confirmed.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled, album or account not found.' } },
+      },
+      delete: {
+        operationId: 'revokePrivateAlbumAccessByEmail', security: [{ bearerAuth: [] }],
+        description: 'Owner revokes access for an existing recipient by email without putting the email in the URL.',
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, required: ['recipientEmail'], properties: { recipientEmail: { type: 'string', format: 'email' } } } } } },
+        responses: { 200: { description: 'Access revoked.' }, 400: { description: 'Invalid input.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or access not found.' } },
+      },
+    },
+    '/api/v2/album-drafts/{id}/access/{recipientId}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'recipientId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      delete: {
+        operationId: 'revokePrivateAlbumAccountAccess', security: [{ bearerAuth: [] }],
+        description: 'Experimental owner-only revocation. Already issued media URLs remain valid for up to 60 seconds; bytes already received cannot be recalled.',
+        responses: { 200: { description: 'Access revoked.' }, 400: { description: 'Invalid identifier.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or access not found.' } },
+      },
+    },
+    '/api/v2/shared-albums': {
+      get: { operationId: 'listAccountSharedAlbums', security: [{ bearerAuth: [] }], description: 'Experimental, disabled by default. Lists only albums with active grants and all tracks ready and eligible.', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } }, { name: 'after', in: 'query', schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Private account-scoped album page.' }, 400: { description: 'Invalid list parameters.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled.' } } },
+    },
+    '/api/v2/shared-albums/{id}': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: {
+        operationId: 'getAccountSharedAlbum', security: [{ bearerAuth: [] }],
+        description: 'Experimental, disabled by default. The specifically granted active account may read metadata only when the entire private album is processed and eligible.',
+        responses: { 200: { description: 'Shared album metadata.', content: { 'application/json': { schema: { $ref: '#/components/schemas/AccountSharedAlbum' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album unavailable.' } },
+      },
+    },
+    '/api/v2/shared-albums/{id}/tracks/{trackId}/media': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'trackId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: {
+        operationId: 'getAccountSharedAlbumMedia', security: [{ bearerAuth: [] }],
+        description: 'Experimental, disabled by default. Rechecks the entire album and grants a short-lived URL for its processed AAC/Opus variant. Revocation does not invalidate a URL already issued; it remains usable for up to 60 seconds.',
+        parameters: [{ name: 'codec', in: 'query', schema: { type: 'string', enum: ['auto', 'aac', 'opus'], default: 'auto' } }, { name: 'transport', in: 'query', schema: { type: 'string', enum: ['proxy'] }, description: 'Use same-origin streaming with permission rechecked for each request.' }],
+        responses: { 200: { description: 'Short-lived private media URL.', content: { 'application/json': { schema: { $ref: '#/components/schemas/TrackMediaResponse' } } } }, 400: { description: 'Invalid codec.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or album or media unavailable.' }, 503: { description: 'Storage is unavailable.' } },
+      },
+    },
+    '/api/v2/shared-albums/{id}/tracks/{trackId}/stream': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }, { name: 'trackId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      get: { operationId: 'streamAccountSharedAlbumTrack', description: 'Experimental, disabled by default. Stream ticket is scoped to one account and track and obtained through the authenticated media endpoint. Access and active account are rechecked per request; in-flight bytes cannot be recalled. Do not log or share the ticket.', parameters: [{ name: 'ticket', in: 'query', required: true, schema: { type: 'string' } }, { name: 'Range', in: 'header', schema: { type: 'string' }, description: 'Single byte range.' }], responses: { 200: { description: 'Full audio.' }, 206: { description: 'Requested byte range.' }, 404: { description: 'Feature disabled or ticket, grant or media unavailable.' }, 416: { description: 'Invalid or unsatisfiable range.' } } },
+    },
     '/api/v2/uploads': {
       post: {
         operationId: 'createUploadIntent', security: [{ bearerAuth: [] }],
@@ -354,6 +444,10 @@ export const PLATFORM_OPENAPI = {
           429: { description: 'Monthly upload quota is exhausted.' }, 503: { description: 'Private object storage is unavailable.' },
         },
       },
+    },
+    '/api/v2/uploads/{id}/content': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      put: { operationId: 'uploadPrivateIntentContent', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Same-origin upload of exactly the intent size and declared audio type; the intent must still be pending. A Content-Length is required.', requestBody: { required: true, content: { 'audio/mpeg': { schema: { type: 'string', format: 'binary' } }, 'audio/mp4': { schema: { type: 'string', format: 'binary' } }, 'audio/ogg': { schema: { type: 'string', format: 'binary' } } } }, responses: { 200: { description: 'Bytes copied to private quarantine storage; complete the intent separately.' }, 400: { description: 'Size or type mismatch.' }, 401: { description: 'Authentication required.' }, 403: { description: 'Caller does not own the intent.' }, 404: { description: 'Feature disabled or intent not found.' }, 409: { description: 'Intent expired or already completed.' } } },
     },
     '/api/v2/uploads/{id}/complete': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
@@ -423,6 +517,29 @@ export const PLATFORM_OPENAPI = {
       bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'VisionAccessToken' },
     },
     schemas: {
+      AlbumAccountGrantRequest: { type: 'object', additionalProperties: false, required: ['rightsConfirmed', 'durationDays'], oneOf: [{ required: ['recipientId'] }, { required: ['recipientEmail'] }], properties: { recipientId: { type: 'string', format: 'uuid' }, recipientEmail: { type: 'string', format: 'email' }, rightsConfirmed: { const: true }, durationDays: { type: 'integer', minimum: 1, maximum: 30 } } },
+      AlbumAccountGrant: { type: 'object', required: ['albumId', 'recipientId', 'rightsConfirmedAt', 'expiresAt'], properties: { albumId: { type: 'string', format: 'uuid' }, recipientId: { type: 'string', format: 'uuid' }, rightsConfirmedAt: { type: 'string', format: 'date-time' }, expiresAt: { type: 'string', format: 'date-time' } } },
+      AccountSharedAlbum: { type: 'object', required: ['id', 'title', 'artistDisplay', 'tracks'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, tracks: { type: 'array', items: { type: 'object', required: ['id', 'position', 'title'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer' }, title: { type: 'string' } } } } } },
+      AlbumDraftPage: {
+        type: 'object', required: ['items', 'nextCursor'], properties: {
+          items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' } } } },
+          nextCursor: { type: ['string', 'null'], format: 'uuid' },
+        },
+      },
+      AlbumDraftCreate: {
+        type: 'object', additionalProperties: false, required: ['title', 'artistDisplay', 'trackIds'],
+        properties: { title: { type: 'string', minLength: 1, maxLength: 300 }, artistDisplay: { type: 'string', minLength: 1, maxLength: 300 }, trackIds: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', format: 'uuid' } } },
+      },
+      AlbumDraftCreated: {
+        type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'visibility', 'tracks'],
+        properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' }, tracks: { type: 'array', items: { $ref: '#/components/schemas/AlbumDraftTrackPosition' } } },
+      },
+      AlbumDraftTrackPosition: { type: 'object', required: ['id', 'position'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer', minimum: 1, maximum: 100 } } },
+      AlbumDraft: {
+        type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility', 'tracks'],
+        properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' }, tracks: { type: 'array', items: { type: 'object', required: ['id', 'position', 'status', 'visibility'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer' }, status: { type: 'string' }, visibility: { type: 'string' } } } } },
+      },
+
       PlatformHealthResponse: {
         type: 'object', additionalProperties: false,
         required: ['ok', 'service', 'schemaReady', 'migration', 'requiredMigration', 'rateLimitReady'],
@@ -795,7 +912,7 @@ function rateLimitErrorResponse(description, { retryAfter = false } = {}) {
 
 for (const [path, pathItem] of Object.entries(PLATFORM_OPENAPI.paths)) {
   if (path === '/api/v2/health' || path === '/api/v2/openapi.json') continue;
-  for (const method of ['get', 'post', 'patch', 'delete']) {
+  for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
     const operation = pathItem[method];
     if (!operation) continue;
     operation.responses ??= {};

@@ -1,0 +1,372 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Net.NetworkInformation;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace VisionPlatformManager;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        string root = AppContext.BaseDirectory;
+        if (args.Length == 1 && args[0] == "--self-test")
+        {
+            if (!File.Exists(Path.Combine(root, "runtime", "node.exe")) ||
+                !File.Exists(Path.Combine(root, "scripts", "platform-local.mjs")) ||
+                !File.Exists(Path.Combine(root, "scripts", "platform-local-rehearsal.mjs")) ||
+                !File.Exists(Path.Combine(root, "dockerignore.template")) ||
+                !File.Exists(Path.Combine(root, "compose.platform.local.yml")) ||
+                !File.Exists(Path.Combine(root, "services", "api", "src", "platform", "start.js"))) return 1;
+            if (TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != "https://family.example.ts.net" ||
+                TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Stopped\",\"Self\":{\"DNSName\":\"family.example.ts.net.\"}}") != null ||
+                TailscaleDiscovery.OriginFromStatus("{\"BackendState\":\"Running\",\"Self\":{\"DNSName\":\"evil.ts.net.example.com.\"}}") != null ||
+                TailscaleDiscovery.OriginFromStatus("not json") != null ||
+                !PortDiagnostics.RelevantPorts(new[] { 9001, 1234, 4402 }, false).SequenceEqual(new[] { 9001 }) ||
+                !PortDiagnostics.RelevantPorts(new[] { 9001, 4402 }, true).SequenceEqual(new[] { 9001, 4402 })) return 1;
+            try
+            {
+                using Process p = Process.Start(new ProcessStartInfo(Path.Combine(root, "runtime", "node.exe"), "--version") { UseShellExecute = false, CreateNoWindow = true })!;
+                p.WaitForExit();
+                return p.ExitCode;
+            }
+            catch { return 1; }
+        }
+        ApplicationConfiguration.Initialize();
+        Application.Run(new ManagerForm(root));
+        return 0;
+    }
+}
+
+// Read only the local Tailscale node identity; discovery does not enable Funnel,
+// install anything, change policy, or verify that an HTTPS endpoint is live.
+internal static class TailscaleDiscovery
+{
+    public static string? OriginFromStatus(string status)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(status);
+            var root = doc.RootElement;
+            if (root.GetProperty("BackendState").GetString() != "Running") return null;
+            string? dns = root.GetProperty("Self").GetProperty("DNSName").GetString();
+            if (dns == null || !dns.EndsWith('.')) return null;
+            string host = dns[..^1].ToLowerInvariant();
+            if (host.Length > 253 || !Regex.IsMatch(host, @"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}ts\.net$", RegexOptions.CultureInvariant)) return null;
+            return "https://" + host;
+        }
+        catch (JsonException) { return null; }
+        catch (InvalidOperationException) { return null; }
+        catch (KeyNotFoundException) { return null; }
+    }
+}
+
+internal static class PortDiagnostics
+{
+    // Called only after a failed start, so existing listeners are clues, not
+    // proof of the failing process or permission to stop it.
+    public static int[] RelevantPorts(IEnumerable<int> listening, bool pages)
+    {
+        var occupied = listening.ToHashSet();
+        return (pages ? new[] { 9001, 4400, 4402 } : new[] { 9001, 4400 }).Where(occupied.Contains).ToArray();
+    }
+}
+
+internal sealed class ManagerForm : Form
+{
+    private readonly string root;
+    private readonly TextBox output = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, Font = new Font("Consolas", 10), BackColor = Color.White };
+    private readonly FlowLayoutPanel buttons = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Padding = new Padding(8) };
+    private bool busy;
+
+    public ManagerForm(string root)
+    {
+        this.root = root;
+        Text = "Vision v2 — локальный тестовый сервер";
+        Width = 940; Height = 680; MinimumSize = new Size(680, 480);
+        var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Технический и экспериментальный семейный режимы — только на этом ПК. Не готовый интернет-сервис.\nНужен запущенный Docker Desktop (Linux containers). Открытая регистрация отключена." };
+        AddButton("Запустить технический режим", async () => await StartStack(false));
+        AddButton("Запустить семейный режим", async () => await StartStack(true));
+        AddButton("Подготовить подключение Pages", async () => await StartStack(true, pages: true));
+        AddButton("Проверить шлюз Pages", async () => await CheckPagesGateway());
+        AddButton("Скачать Tailscale", () => { OpenTailscaleDownload(); return Task.CompletedTask; });
+        AddButton("Узнать адрес без домена", async () => await DiscoverTailscaleAddress());
+        AddButton("Создать код регистрации", async () => await CreateInvitation());
+        AddButton("Открыть Vision на этом ПК", () => { OpenLocalFamily(); return Task.CompletedTask; });
+        AddButton("Статус", async () => await RunCommand("status"));
+        AddButton("Проверить API", async () => await CheckHealth());
+        AddButton("Резервная копия", async () => await Backup());
+        AddButton("Проверить восстановление", async () => await RehearseRestore(false));
+        AddButton("Тест восстановления с файлом", async () => await RehearseRestore(true));
+        AddButton("Остановить", async () => await RunCommand("down"));
+        AddButton("Очистить экран", () => { output.Clear(); return Task.CompletedTask; });
+        Controls.Add(output); Controls.Add(buttons); Controls.Add(note);
+        Write("Рабочая папка: " + root);
+        Write("Секреты и данные не отправляются разработчикам. Не публикуйте .env.platform.local и резервные копии.");
+        Audit("manager_opened");
+    }
+    private void AddButton(string text, Func<Task> action)
+    {
+        var button = new Button { Text = text, AutoSize = true, Margin = new Padding(4), Padding = new Padding(8, 4, 8, 4) };
+        button.Click += async (_, _) => {
+            if (busy) return;
+            busy = true; buttons.Enabled = false;
+            try { await action(); } catch (Exception error) { Write("ОШИБКА: " + error.Message); }
+            finally { busy = false; buttons.Enabled = true; }
+        };
+        buttons.Controls.Add(button);
+    }
+    private void Write(string message)
+    {
+        if (IsDisposed || Disposing) return;
+        if (InvokeRequired) { BeginInvoke((Action)(() => Write(message))); return; }
+        output.AppendText(message + Environment.NewLine);
+    }
+    // Only fixed event names and numeric exit statuses are persisted. Never
+    // persist process output, tokens, invitation codes, URLs or user data.
+    private void Audit(string eventName, int? exitCode = null)
+    {
+        try
+        {
+            string directory = Path.Combine(root, "logs");
+            Directory.CreateDirectory(directory);
+            string entry = DateTimeOffset.UtcNow.ToString("O") + " " + eventName + (exitCode.HasValue ? " exit=" + exitCode.Value : "") + Environment.NewLine;
+            File.AppendAllText(Path.Combine(directory, "manager-" + DateTime.UtcNow.ToString("yyyy-MM-dd") + ".log"), entry, Encoding.UTF8);
+        }
+        catch { Write("Не удалось записать журнал операций. Проверьте права на папку logs."); }
+    }
+    private async Task StartStack(bool family, bool pages = false)
+    {
+        if (family)
+        {
+            var confirm = MessageBox.Show(this,
+                "Экспериментальный семейный режим включит загрузки и регистрацию только по одноразовому коду на этом компьютере. " +
+                "Для обновления базы нужна заранее проверенная резервная копия. Интернет-доступ и HTTPS не настроены. " +
+                "Не открывайте порты на роутере или в брандмауэре. " +
+                (pages ? "Будет дополнительно запущен локальный шлюз Pages: он не создаёт HTTPS-туннель и не публикует сайт. " : "") + "Продолжить?",
+                "Локальный семейный режим", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (confirm != DialogResult.Yes) return;
+        }
+        string ignoreFile = Path.Combine(root, ".dockerignore");
+        string ignoreTemplate = Path.Combine(root, "dockerignore.template");
+        if (!File.Exists(ignoreFile))
+        {
+            if (!File.Exists(ignoreTemplate)) throw new FileNotFoundException("Не найден dockerignore.template. Распакуйте архив полностью.");
+            File.Copy(ignoreTemplate, ignoreFile, overwrite: false);
+            Write("Создан .dockerignore для защиты локальных данных при сборке Docker.");
+        }
+        if (!File.Exists(Path.Combine(root, ".env.platform.local")))
+        {
+            Write("Создание локальных секретов...");
+            if (!await RunCommand("init")) return;
+        }
+        Write("Запуск сервисов. Первый запуск может занять несколько минут...");
+        if (await RunCommand(pages ? "up-family-gateway" : family ? "up-family" : "up"))
+        {
+            await CheckHealth();
+            if (pages) await CheckPagesGateway();
+        }
+        else DiagnosePortConflicts(pages);
+    }
+    private void DiagnosePortConflicts(bool pages)
+    {
+        try
+        {
+            int[] ports = PortDiagnostics.RelevantPorts(IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(endpoint => endpoint.Port), pages);
+            if (ports.Length == 0) return;
+            Write("Проверка после ошибки: обнаружены слушающие TCP-порты " + string.Join(", ", ports) + ". Это возможная причина, но не определяет владельца порта.");
+            Write("Возможно, запущена предыдущая копия Vision. В её окне нажмите «Остановить» или проверьте порт в Docker Desktop; чужие программы не останавливайте без проверки.");
+            Write("Папки и Docker volumes не удаляйте. Другие папки могут использовать отдельные базы; для переноса нужна проверенная резервная копия.");
+            Audit("port_conflict_hint");
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException) { Write("Не удалось проверить занятые порты. Посмотрите исходную ошибку Docker выше."); }
+    }
+    private void OpenLocalFamily()
+    {
+        Process.Start(new ProcessStartInfo("http://127.0.0.1:4400/family") { UseShellExecute = true });
+        Write("Открыта локальная страница Vision. Если она недоступна, запустите семейный режим.");
+    }
+    private async Task CreateInvitation()
+    {
+        var confirm = MessageBox.Show(this,
+            "Будет создан одноразовый код на 72 часа с квотой 20 ГиБ и 200 загрузок в месяц. " +
+            "Он позволяет одному человеку самостоятельно создать аккаунт, но не даёт доступ к альбому. " +
+            "Передайте код только доверенному человеку по защищённому каналу. Продолжить?",
+            "Код регистрации", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm != DialogResult.Yes) return;
+        string node = Path.Combine(root, "runtime", "node.exe");
+        string script = Path.Combine(root, "scripts", "platform-local.mjs");
+        var info = new ProcessStartInfo(node) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        info.ArgumentList.Add(script); info.ArgumentList.Add("family-invite");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось создать код.");
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        string code = (await outputTask).Trim();
+        await errorTask; // Never copy stderr or secret stdout into the visible log.
+        if (process.ExitCode != 0 || !System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Za-z0-9_-]{43}$"))
+        {
+            Write("Не удалось создать код. Запустите семейный режим и проверьте состояние API.");
+            return;
+        }
+        using var dialog = new Form { Text = "Одноразовый код регистрации", StartPosition = FormStartPosition.CenterParent, Width = 590, Height = 230, MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog };
+        var explanation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Код показывается только сейчас. Не отправляйте его в общий чат.\nДействует 72 часа и позволяет создать один аккаунт." };
+        var value = new TextBox { Dock = DockStyle.Top, ReadOnly = true, Text = code, Margin = new Padding(12), Font = new Font("Consolas", 12) };
+        var close = new Button { Text = "Закрыть", Dock = DockStyle.Bottom, Height = 38, DialogResult = DialogResult.OK };
+        dialog.Controls.Add(close); dialog.Controls.Add(value); dialog.Controls.Add(explanation);
+        dialog.AcceptButton = close;
+        dialog.ShowDialog(this);
+        Audit("family_invitation_created");
+        Write("Одноразовый код регистрации создан; его значение не записано в журнал.");
+    }
+    private async Task Backup()
+    {
+        var confirm = MessageBox.Show(this,
+            "На время создания копии API и обработчик будут остановлены, затем запущены снова. " +
+            "Копия будет содержать приватные данные и сохранится в backups\\platform-v2 внутри рабочей папки. Продолжить?",
+            "Резервная копия Vision v2", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm != DialogResult.Yes) return;
+        Write("Создание резервной копии; не закрывайте программу и Docker Desktop...");
+        if (await RunCommand("backup"))
+        {
+            Write("Копия создана. Проверка хешей выполнена, но проверка восстановления ещё необходима.");
+            await CheckHealth();
+        }
+        else Write("Копия не подтверждена. Проверьте журнал и состояние сервисов.");
+    }
+    private async Task RehearseRestore(bool syntheticStorage)
+    {
+        using var picker = new FolderBrowserDialog { Description = "Выберите папку резервной копии, содержащую manifest.json", UseDescriptionForTitle = true };
+        string backups = Path.Combine(root, "backups", "platform-v2");
+        if (Directory.Exists(backups)) picker.InitialDirectory = backups;
+        if (picker.ShowDialog(this) != DialogResult.OK) return;
+        if (!File.Exists(Path.Combine(picker.SelectedPath, "manifest.json")))
+        {
+            Write("Выберите конкретную папку копии с файлом manifest.json.");
+            return;
+        }
+        var confirm = MessageBox.Show(this,
+            "Проверка создаст отдельные временные контейнеры и данные Docker, восстановит туда выбранную копию, а затем удалит временный контур. " +
+            "Текущий сервер и его данные не должны измениться. " +
+            (syntheticStorage ? "Во временный контур будет добавлен тестовый файл и выполнено ещё одно восстановление. " : "") +
+            "Потребуется свободное место и несколько минут. Продолжить?",
+            "Изолированная проверка восстановления", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+        if (confirm != DialogResult.Yes) return;
+        Write("Проверка восстановления в изолированном контуре. Не закрывайте программу и Docker Desktop...");
+        bool ok = await RunCommand("rehearsal", "platform-local-rehearsal.mjs", picker.SelectedPath, syntheticStorage ? "--synthetic-storage" : null);
+        Write(ok ? "Изолированная проверка завершена. Это не проверка публичного сервиса." : "Проверка не завершена. Проверьте журнал; исходную копию не удаляйте.");
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (busy && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            MessageBox.Show(this, "Дождитесь завершения текущей операции.", "Vision v2", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        base.OnFormClosing(e);
+    }
+    private async Task<bool> RunCommand(string command, string scriptName = "platform-local.mjs", string? argument = null, string? option = null)
+    {
+        string node = Path.Combine(root, "runtime", "node.exe");
+        string script = Path.Combine(root, "scripts", scriptName);
+        if (!File.Exists(node) || !File.Exists(script)) throw new FileNotFoundException("Архив распакован не полностью: отсутствует Node или скрипт. Распакуйте архив целиком.");
+        var info = new ProcessStartInfo(node) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        info.ArgumentList.Add(script);
+        if (argument is null) info.ArgumentList.Add(command);
+        else info.ArgumentList.Add(argument);
+        if (option is not null) info.ArgumentList.Add(option);
+        using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        process.OutputDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
+        Audit("command_started_" + command);
+        if (!process.Start()) { Audit("command_start_failed_" + command); throw new InvalidOperationException("Не удалось запустить процесс."); }
+        process.BeginOutputReadLine(); process.BeginErrorReadLine();
+        await process.WaitForExitAsync();
+        process.WaitForExit(); // drain redirected output callbacks
+        Audit("command_finished_" + command, process.ExitCode);
+        Write($"Команда {command}: код завершения {process.ExitCode}.");
+        return process.ExitCode == 0;
+    }
+    private void OpenTailscaleDownload()
+    {
+        MessageBox.Show(this, "Откроется официальный сайт Tailscale. Установите программу и войдите в свой аккаунт на этом ПК. Установка и вход не включают Funnel и не публикуют Vision. На iPhone приложение не потребуется для будущего публичного HTTPS-доступа.", "Подготовка адреса", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        Process.Start(new ProcessStartInfo("https://tailscale.com/download/windows") { UseShellExecute = true });
+        Audit("tailscale_download_opened");
+    }
+    private async Task DiscoverTailscaleAddress()
+    {
+        string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe");
+        if (!File.Exists(exe))
+        {
+            Write("Tailscale не найден. Установите его с официального сайта и войдите в аккаунт на этом ПК.");
+            return;
+        }
+        var info = new ProcessStartInfo(exe) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        info.ArgumentList.Add("status"); info.ArgumentList.Add("--json"); info.ArgumentList.Add("--peers=false");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось проверить Tailscale.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            Write("Проверка Tailscale не завершилась. Убедитесь, что приложение запущено, и повторите.");
+            Audit("tailscale_status_timeout");
+            return;
+        }
+        string json = await stdout;
+        await stderr; // Status may include private device data; never show or log it.
+        string? origin = process.ExitCode == 0 ? TailscaleDiscovery.OriginFromStatus(json) : null;
+        Audit("tailscale_status_checked", process.ExitCode);
+        if (origin == null)
+        {
+            Write("Не удалось получить адрес ts.net. Проверьте вход в Tailscale и включённый MagicDNS, затем повторите.");
+            return;
+        }
+        using var dialog = new Form { Text = "Адрес для будущего HTTPS", StartPosition = FormStartPosition.CenterParent, Width = 650, Height = 265, MinimizeBox = false, MaximizeBox = false, FormBorderStyle = FormBorderStyle.FixedDialog };
+        var explanation = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Адрес устройства определён. Это НЕ означает, что сервер доступен извне.\nТуннель не включён, Pages ещё не подключён.\nСкопируйте только адрес для настройки Pages; не отправляйте коды и пароли." };
+        var value = new TextBox { Dock = DockStyle.Top, ReadOnly = true, Text = origin, Font = new Font("Consolas", 12) };
+        var close = new Button { Text = "Закрыть", Dock = DockStyle.Bottom, Height = 38, DialogResult = DialogResult.OK };
+        dialog.Controls.Add(close); dialog.Controls.Add(value); dialog.Controls.Add(explanation);
+        dialog.AcceptButton = close;
+        dialog.ShowDialog(this);
+        Write("Адрес определён; туннель не включён. Значение не записано в журнал.");
+    }
+    private async Task CheckPagesGateway()
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using var request = new HttpRequestMessage(HttpMethod.Options, "http://127.0.0.1:4402/api/v2/auth/login");
+            request.Headers.TryAddWithoutValidation("Origin", "https://visiontripin.github.io");
+            request.Headers.TryAddWithoutValidation("Access-Control-Request-Method", "POST");
+            request.Headers.TryAddWithoutValidation("Access-Control-Request-Headers", "content-type");
+            using var response = await client.SendAsync(request);
+            bool allowOrigin = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) && values.SingleOrDefault() == "https://visiontripin.github.io";
+            bool ok = response.IsSuccessStatusCode && allowOrigin;
+            Audit("pages_gateway_check", (int)response.StatusCode);
+            Write(ok
+                ? "Локальный шлюз Pages отвечает на проверку с указанным сайтом. Это не проверка HTTPS или внешней доступности."
+                : "Шлюз Pages не прошёл проверку. Запустите подготовку Pages и проверьте журнал.");
+        }
+        catch (HttpRequestException) { Write("Локальный шлюз Pages недоступен. Сначала нажмите «Подготовить подключение Pages»."); }
+        catch (TaskCanceledException) { Write("Шлюз Pages не ответил за 5 секунд."); }
+    }
+    private async Task CheckHealth()
+    {
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            using var response = await client.GetAsync("http://127.0.0.1:4400/api/v2/health");
+            var text = await response.Content.ReadAsStringAsync();
+            Audit("health_http", (int)response.StatusCode);
+            Write($"Проверка API: HTTP {(int)response.StatusCode} {text}");
+        }
+        catch (HttpRequestException error) { Write("API недоступен: " + error.Message); }
+        catch (TaskCanceledException) { Write("API не ответил за 5 секунд."); }
+    }
+}

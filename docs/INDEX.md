@@ -7,8 +7,10 @@ README в корне — короткая презентация продукт�
 ## Продукт и план
 
 - [`PRODUCT.md`](PRODUCT.md) — видение, персоны, продуктовые границы и защитные правила.
+- [`ALBUM-UPLOAD-V2.md`](ALBUM-UPLOAD-V2.md) — требование загрузки альбомов с общей обложкой, критерии и незакрытые решения.
 - [`ROADMAP-v2.md`](ROADMAP-v2.md) — основной scope, фазы, контракты и критерии приёмки.
 - [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) — точка остановки, оценка прогресса и следующий план.
+- [`PROJECT-NOTES.md`](PROJECT-NOTES.md) — проверенные результаты и рабочие заметки по следующему этапу.
 - [`RADIO-GRID.md`](RADIO-GRID.md) — бумажная сетка будущего радио.
 - [`research/SOUNDCLOUD-TEARDOWN.md`](research/SOUNDCLOUD-TEARDOWN.md) — исследовательский разбор продукта.
 

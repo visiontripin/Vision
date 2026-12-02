@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url));
-export const PLATFORM_SCHEMA_VERSION = '008_playback_sessions.sql';
+export const PLATFORM_SCHEMA_VERSION = '012_family_registration_invitations.sql';
 const MIGRATION_NAME = /^\d{3}_[a-z0-9_]+\.sql$/;
 const ADVISORY_LOCK = [22_089, 21_326];
 

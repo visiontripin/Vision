@@ -144,6 +144,13 @@ export function createS3Storage({
       });
       return sign(command, expiresInSeconds);
     },
+    /** @param {string} key @param {{range?: string}} [options] */
+    async getPrivateObjectStream(key, { range } = {}) {
+      validateObjectKey(key);
+      const result = await internalClient.send(new GetObjectCommand({ Bucket: bucket, Key: key, ...(range ? { Range: range } : {}) }));
+      if (!result.Body) throw new Error('Stored object has no body.');
+      return { body: /** @type {import('node:stream').Readable} */ (/** @type {unknown} */ (result.Body)), length: result.ContentLength, contentRange: result.ContentRange, status: result.$metadata.httpStatusCode || 200 };
+    },
     async headObject(key) {
       validateObjectKey(key);
       try {

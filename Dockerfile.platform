@@ -8,7 +8,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --omit=optional --ignore-scripts --workspaces=false \
+RUN npm ci --omit=dev --ignore-scripts --workspaces=false \
     && npm cache clean --force
 COPY services/api/src ./services/api/src
 

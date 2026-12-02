@@ -59,9 +59,10 @@ function composePrefix() {
   return ['compose', '--env-file', ENV_FILE, '-f', COMPOSE_FILE];
 }
 
-function runCompose(prefix, args) {
+function runCompose(prefix, args, { family = false, pages = false } = {}) {
   const result = spawnSync('docker', [...prefix, ...args], {
     cwd: ROOT,
+    env: { ...process.env, PLATFORM_LOCAL_FAMILY_MODE: family ? '1' : '0', PLATFORM_PAGES_CORS: pages ? '1' : '0' },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -82,6 +83,8 @@ function help() {
 
   npm run platform:local:init    Create ignored local secrets once
   npm run platform:local:up      Start Postgres, Redis, MinIO, migrate, API and worker
+  node scripts/platform-local.mjs up-family  Experimental family mode on this computer only
+  node scripts/platform-local.mjs up-family-gateway  Prepare loopback Pages gateway (no tunnel)
   npm run platform:local:migrate Apply/check database migrations
   npm run platform:local:status  Show Compose service status
   npm run platform:local:logs    Follow API, worker and infrastructure logs
@@ -120,28 +123,48 @@ async function main(command, args = []) {
     return;
   }
 
-  if (command === 'up') {
+  if (command === 'up' || command === 'up-family' || command === 'up-family-gateway') {
+    const family = command !== 'up';
+    const pages = command === 'up-family-gateway';
+    // Ensure an earlier opt-in gateway cannot survive switching back to a local-only mode.
+    if (!pages && !runCompose(prefix, ['--profile', 'family-gateway', 'stop', 'family-gateway'], { family, pages })) { process.exitCode = 1; return; }
     const steps = [
-      ['up', '-d', 'database', 'redis', 'storage'],
+      ['up', '-d', '--wait', 'database', 'redis', 'storage'],
       ['build', 'api'],
       ['run', '--rm', '--no-deps', 'api', 'node', 'services/api/src/platform/migrate.js'],
       ['up', '-d', 'api', 'worker'],
       ['ps'],
     ];
     for (const args of steps) {
-      if (!runCompose(prefix, args)) {
+      if (!runCompose(prefix, args, { family, pages })) {
         process.exitCode = 1;
         return;
       }
     }
+    if (pages && !runCompose(prefix, ['--profile', 'family-gateway', 'up', '-d', '--no-deps', 'family-gateway'], { family, pages })) { process.exitCode = 1; return; }
+    if (pages) console.log('Experimental restricted gateway on 127.0.0.1:4402; no public tunnel has been started.');
+    if (family) console.log('Experimental family UI: http://127.0.0.1:4400/family (this computer only; no internet access).');
     console.log('Local API URL: http://127.0.0.1:4400/api/v2/health');
-    console.log('Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
+    console.log(family ? 'Invitation-only registration and uploads are enabled locally; public registration remains disabled.' : 'Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
+    return;
+  }
+
+  if (command === 'family-invite') {
+    // stdout contains only the new secret; caller must not write it to the log.
+    const result = spawnSync('docker', [...prefix, 'exec', '-T', 'api', 'node', 'services/api/src/platform/family-invite-local.js'], { cwd: ROOT, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 8192 });
+    const code = String(result.stdout || '').trim();
+    if (result.error || result.status !== 0 || !/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      console.error('Could not create an invitation. Start family mode and check API health.');
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(`${code}\n`);
     return;
   }
 
   if (command === 'migrate') {
     const steps = [
-      ['up', '-d', 'database'],
+      ['up', '-d', '--wait', 'database'],
       ['build', 'api'],
       ['run', '--rm', '--no-deps', 'api', 'node', 'services/api/src/platform/migrate.js'],
     ];
@@ -157,7 +180,7 @@ async function main(command, args = []) {
   const commands = {
     status: ['ps'],
     logs: ['logs', '--tail=100', '--follow', 'api', 'worker', 'database', 'redis', 'storage'],
-    down: ['down'],
+    down: ['--profile', 'family-gateway', 'down'],
   };
   if (!commands[command]) {
     console.error(`Unknown command: ${command}`);

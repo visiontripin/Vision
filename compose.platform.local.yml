@@ -13,6 +13,9 @@ x-platform-environment: &platform-environment
   PLATFORM_HOST: 0.0.0.0
   PLATFORM_PORT: "4400"
   PLATFORM_REGISTRATION_ENABLED: "0"
+  # Opt-in through the Windows local manager; never publish this stack externally.
+  PLATFORM_LOCAL_FAMILY_MODE: ${PLATFORM_LOCAL_FAMILY_MODE:-0}
+  PLATFORM_PAGES_CORS: ${PLATFORM_PAGES_CORS:-0}
   PLATFORM_UPLOADS_ENABLED: "0"
   PLATFORM_UPLOAD_MAX_BYTES: "209715200"
   NODE_ENV: production
@@ -99,6 +102,22 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
+    restart: unless-stopped
+
+  family-gateway:
+    profiles: ["family-gateway"]
+    image: vision-platform-local:dev
+    command: ["node", "services/api/src/platform/family-gateway-start.js"]
+    ports:
+      - "127.0.0.1:4402:4402"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
   worker:

@@ -5,9 +5,13 @@ const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', '
 
 const STATIC_ROUTES = new Set([
   '/metrics',
+  '/family',
+  '/family/app.mjs',
+  '/family/style.css',
   '/api/v2/health',
   '/api/v2/openapi.json',
   '/api/v2/auth/register',
+  '/api/v2/auth/register-invited',
   '/api/v2/auth/login',
   '/api/v2/auth/refresh',
   '/api/v2/auth/logout',
@@ -18,6 +22,8 @@ const STATIC_ROUTES = new Set([
   '/api/v2/claims',
   '/api/v2/admin/claims',
   '/api/v2/uploads',
+  '/api/v2/album-drafts',
+  '/api/v2/shared-albums',
   '/api/v2/playback/sessions',
   '/api/v2/events',
   '/api/v2/recommendations',
@@ -27,11 +33,20 @@ const STATIC_ROUTES = new Set([
 
 /** @type {Array<[RegExp, string]>} */
 const DYNAMIC_ROUTES = [
+  [/^\/api\/v2\/shared-albums\/[^/]+\/tracks\/[^/]+\/stream$/, '/api/v2/shared-albums/{id}/tracks/{trackId}/stream'],
+  [/^\/api\/v2\/album-drafts\/[^/]+\/cover$/, '/api/v2/album-drafts/{id}/cover'],
+  [/^\/api\/v2\/shared-albums\/[^/]+\/cover$/, '/api/v2/shared-albums/{id}/cover'],
+  [/^\/api\/v2\/album-drafts\/[^/]+\/access$/, '/api/v2/album-drafts/{id}/access'],
+  [/^\/api\/v2\/album-drafts\/[^/]+\/access\/[^/]+$/, '/api/v2/album-drafts/{id}/access/{recipientId}'],
+  [/^\/api\/v2\/shared-albums\/[^/]+\/tracks\/[^/]+\/media$/, '/api/v2/shared-albums/{id}/tracks/{trackId}/media'],
+  [/^\/api\/v2\/shared-albums\/[^/]+$/, '/api/v2/shared-albums/{id}'],
+  [/^\/api\/v2\/album-drafts\/[^/]+$/, '/api/v2/album-drafts/{id}'],
   [/^\/api\/v2\/tracks\/[^/]+\/publish$/, '/api/v2/tracks/{id}/publish'],
   [/^\/api\/v2\/tracks\/[^/]+\/media$/, '/api/v2/tracks/{id}/media'],
   [/^\/api\/v2\/tracks\/[^/]+$/, '/api/v2/tracks/{id}'],
   [/^\/api\/v2\/moderation\/[^/]+\/decision$/, '/api/v2/moderation/{id}/decision'],
   [/^\/api\/v2\/claims\/[^/]+\/counter$/, '/api/v2/claims/{id}/counter'],
+  [/^\/api\/v2\/uploads\/[^/]+\/content$/, '/api/v2/uploads/{id}/content'],
   [/^\/api\/v2\/uploads\/[^/]+\/complete$/, '/api/v2/uploads/{id}/complete'],
   [/^\/api\/v2\/playback\/sessions\/[^/]+\/revoke$/, '/api/v2/playback/sessions/{id}/revoke'],
   [/^\/api\/v2\/radio\/[^/]+\/(?:next|skip|feedback)$/, '/api/v2/radio/{id}/action'],

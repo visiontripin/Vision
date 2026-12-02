@@ -1,0 +1,140 @@
+name: Build v2 local Windows manager
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'arena/**']
+    paths:
+      - 'tools/platform-manager/**'
+      - '.github/workflows/platform-manager.yml'
+      - 'scripts/platform-local*.mjs'
+      - 'scripts/platform-rehearsal-*.mjs'
+      - 'scripts/platform-family-*-smoke.mjs'
+      - 'services/api/src/platform/**'
+      - 'compose.platform.local.yml'
+      - 'Dockerfile.platform'
+      - 'package*.json'
+permissions:
+  contents: read
+jobs:
+  package:
+    needs: [rehearsal-integration]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish local manager
+        run: dotnet publish tools/platform-manager/VisionPlatformManager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o release
+      - name: Assemble local test stack
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release/runtime, release/scripts, release/services/api/src | Out-Null
+          Copy-Item (Get-Command node).Source release/runtime/node.exe
+          Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs, scripts/platform-local-rehearsal.mjs, scripts/platform-rehearsal-audio.mjs release/scripts/
+          Copy-Item -Recurse services/api/src/* release/services/api/src/
+          Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml release/
+          Copy-Item .dockerignore release/dockerignore.template
+          Copy-Item tools/platform-manager/README.txt release/README.txt
+      - name: Smoke test packaged Windows executable
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath (Resolve-Path release/Vision-Platform-Local.exe) -ArgumentList '--self-test' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Packaged executable self-test failed: $($p.ExitCode)" }
+      - name: Windows packaged rehearsal preparation with Unicode paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & node scripts/platform-rehearsal-windows-smoke.mjs release > "$env:RUNNER_TEMP\windows-smoke-out.txt" 2> "$env:RUNNER_TEMP\windows-smoke-err.txt"
+          $code = $LASTEXITCODE
+          $lines = @(Get-Content "$env:RUNNER_TEMP\windows-smoke-out.txt") + @(Get-Content "$env:RUNNER_TEMP\windows-smoke-err.txt")
+          $lines | ForEach-Object { Write-Host $_ }
+          if ($code -ne 0) {
+            $detail = ($lines -join ' ') -replace '%', '%25'
+            Write-Host "::error title=Windows rehearsal preparation failed::$detail"
+            exit $code
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vision-v2-local-windows-test
+          path: release/
+          if-no-files-found: error
+  rehearsal-integration:
+    name: Isolated restore rehearsal (Linux Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.3
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test isolation guards
+        run: node --test scripts/platform-local-rehearsal.test.mjs scripts/platform-local-data.test.mjs
+      - name: Restore in an isolated project without disturbing the original
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/rehearsal.log"
+          if bash -e -c '
+            node scripts/platform-local.mjs init
+            node scripts/platform-local.mjs up
+            docker compose --env-file .env.platform.local -f compose.platform.local.yml exec -T storage sh -ec '\''printf "synthetic rehearsal audio fixture" | mc pipe local/vision-media/media/42345678-1234-4234-8234-123456789012/52345678-1234-4234-8234-123456789012/62345678-1234-4234-8234-123456789012'\''
+            node scripts/platform-local.mjs backup "$RUNNER_TEMP/source-backup"
+            package="$RUNNER_TEMP/extracted-vision"
+            mkdir -p "$package/scripts" "$package/services/api"
+            cp package.json package-lock.json Dockerfile.platform compose.platform.local.yml .env.platform.local "$package/"
+            cp .dockerignore "$package/dockerignore.template"
+            cp scripts/platform-local.mjs scripts/platform-local-data.mjs scripts/platform-local-rehearsal.mjs scripts/platform-rehearsal-audio.mjs "$package/scripts/"
+            cp -R services/api/src "$package/services/api/"
+            test ! -e "$package/.dockerignore"
+            node "$package/scripts/platform-local-rehearsal.mjs" "$RUNNER_TEMP/source-backup" --synthetic-storage
+            curl --fail http://127.0.0.1:4400/api/v2/health
+          ' >"$log" 2>&1; then
+            cat "$log"
+          else
+            detail="$(tail -n 30 "$log" | tr '\r\n' ' ' | cut -c1-2500)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Isolated rehearsal failed::$detail"
+            cat "$log"
+            exit 1
+          fi
+      - name: Exercise experimental family mode on isolated loopback stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/platform-local.mjs up-family-gateway
+          PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-local-smoke.mjs
+          browser_log="$RUNNER_TEMP/family-browser.log"
+          if PLATFORM_DISPOSABLE_SMOKE=1 node scripts/platform-family-browser-smoke.mjs >"$browser_log" 2>&1; then
+            cat "$browser_log"
+          else
+            detail="$(tail -n 25 "$browser_log" | tr '\r\n' ' ' | cut -c1-3000)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Browser family smoke failed::$detail"
+            cat "$browser_log"
+            exit 1
+          fi
+          if PLATFORM_DISPOSABLE_SMOKE=1 PLATFORM_PAGES_SMOKE=1 node scripts/platform-family-browser-smoke.mjs >"$browser_log" 2>&1; then
+            cat "$browser_log"
+          else
+            detail="$(tail -n 25 "$browser_log" | tr '\r\n' ' ' | cut -c1-3000)"
+            detail="${detail//'%'/'%25'}"
+            echo "::error title=Cross-origin Pages browser smoke failed::$detail"
+            cat "$browser_log"
+            exit 1
+          fi
+          node scripts/platform-local.mjs backup "$RUNNER_TEMP/family-backup"
+          # Backup restarts the same configured containers, not the default-mode image.
+          curl --fail http://127.0.0.1:4400/family >/dev/null
+      - name: Clean up CI original project
+        if: always()
+        shell: bash
+        run: |
+          if [ -f .env.platform.local ]; then
+            docker compose --env-file .env.platform.local -f compose.platform.local.yml --profile family-gateway down --volumes --remove-orphans
+          fi
