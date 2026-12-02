@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum } from '../src/platform/album-account-access.js';
 import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft } from '../src/platform/albums.js';
 import { createPlatformPool } from '../src/platform/postgres.js';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
@@ -65,6 +66,12 @@ test('live services: user registration, signed upload, real ingest, moderation a
     assert.equal(draft.tracks[0].id, trackId);
     const second = await request('/api/v2/auth/register', { method: 'POST', body: { email: `other-${suffix}@example.test`, password: 'synthetic integration password 123!', displayName: 'Other listener' } });
     assert.equal(second.status, 201);
+    const listener = { id: second.data.user.id };
+    const accountGrant = { recipientId: listener.id, rightsConfirmed: true, durationDays: 7 };
+    await assert.rejects(grantAlbumAccountAccess(pool, listener, draft.id, accountGrant), error => error.code === 'invalid_input');
+    await grantAlbumAccountAccess(pool, { id: me.data.id }, draft.id, accountGrant);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
+
     assert.equal((await request(`/api/v2/album-drafts/${draft.id}`, { token: second.data.accessToken })).status, 404);
     assert.equal((await request(`/api/v2/album-drafts/${draft.id}`, { method: 'DELETE', token: second.data.accessToken })).status, 404);
     assert.equal((await request('/api/v2/album-drafts', { method: 'POST', token: second.data.accessToken, body: draftInput })).status, 404);
@@ -123,6 +130,15 @@ test('live services: user registration, signed upload, real ingest, moderation a
     const result = await job.waitUntilFinished(queues.events, 60_000);
     assert.equal(result.status, 'quarantine_ready');
     assert.equal(result.fingerprint, 'not_configured');
+    const sharedPreview = await getAccountSharedAlbum(pool, listener, draft.id);
+    assert.deepEqual(sharedPreview.tracks.map(t => t.id), [trackId]);
+    await assert.rejects(getAccountSharedAlbum(pool, { id: randomUUID() }, draft.id), error => error.code === 'not_found');
+    const claimId = (await pool.query("INSERT INTO rights_claims (track_id, status) VALUES ($1, 'open') RETURNING id", [trackId])).rows[0].id;
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
+    await pool.query("UPDATE rights_claims SET status='rejected' WHERE id=$1", [claimId]);
+    await revokeAlbumAccountAccess(pool, { id: me.data.id }, draft.id, listener.id);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), error => error.code === 'not_found');
+
     const hidden = await request(`/api/v2/catalog?q=${encodeURIComponent(title)}`);
     assert.equal(hidden.data.items.some(item => item.id === trackId), false);
     const submit = await request(`/api/v2/tracks/${trackId}/publish`, { method: 'POST', token, body: { rightsConfirmed: true, offerVersion: 'synthetic-test-v1' } });

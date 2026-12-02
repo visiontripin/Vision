@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { vector } from '@electric-sql/pglite-pgvector';
+import { runPlatformMigrations } from '../src/platform/migrations.js';
+import { grantAlbumAccountAccess, revokeAlbumAccountAccess, getAccountSharedAlbum } from '../src/platform/album-account-access.js';
+import { createPrivateAlbumDraft } from '../src/platform/albums.js';
+
+test('named-account album grants require rights, reject strangers, expiry, claims and unprocessed media', async () => {
+  const db = new PGlite({ extensions: { vector } });
+  await db.waitReady;
+  const query = async (sql, values) => values?.length ? db.query(sql, values) : (await db.exec(sql)).at(-1) ?? { rows: [] };
+  const pool = { query, connect: async () => ({ query, release() {} }) };
+  try {
+    await runPlatformMigrations(pool);
+    const people = (await pool.query("INSERT INTO users (display_name) VALUES ('Owner'), ('Listener'), ('Stranger') RETURNING id")).rows;
+    const [owner, listener, stranger] = people;
+    const trackId = (await pool.query("INSERT INTO tracks (owner_id, title, artist_display) VALUES ($1, 'First', 'Artist') RETURNING id", [owner.id])).rows[0].id;
+    const draft = await createPrivateAlbumDraft(pool, owner, { title: 'Private', artistDisplay: 'Artist', trackIds: [trackId] });
+    const opts = { recipientId: listener.id, rightsConfirmed: true, durationDays: 7 };
+    await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { ...opts, rightsConfirmed: false }), e => e.code === 'invalid_input');
+    for (const durationDays of [0, 31, 1.5, '7']) await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { ...opts, durationDays }), e => e.code === 'invalid_input');
+    await assert.rejects(grantAlbumAccountAccess(pool, owner, draft.id, { ...opts, recipientId: owner.id }), e => e.code === 'invalid_input');
+    await assert.rejects(grantAlbumAccountAccess(pool, stranger, draft.id, opts), e => e.code === 'not_found');
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await grantAlbumAccountAccess(pool, owner, draft.id, opts);
+    await assert.rejects(getAccountSharedAlbum(pool, stranger, draft.id), e => e.code === 'not_found');
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await pool.query("UPDATE tracks SET fingerprint = '{\"ingestComplete\":true}' WHERE id = $1", [trackId]);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found', 'processing flag alone is not enough');
+    const mediaId = (await pool.query("INSERT INTO media_objects (track_id, object_kind, bucket_name, object_key, sha256, size_bytes, content_type) VALUES ($1, 'aac', 'test', 'test', $2, 1, 'audio/mp4') RETURNING id", [trackId, 'a'.repeat(64)])).rows[0].id;
+    await pool.query("INSERT INTO track_variants (track_id, media_object_id, codec) VALUES ($1, $2, 'aac')", [trackId, mediaId]);
+    assert.deepEqual((await getAccountSharedAlbum(pool, listener, draft.id)).tracks, [{ id: trackId, position: 1, title: 'First' }]);
+    await pool.query("INSERT INTO rights_claims (track_id, status) VALUES ($1, 'open')", [trackId]);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await pool.query("UPDATE rights_claims SET status='rejected' WHERE track_id=$1", [trackId]);
+    await pool.query("UPDATE media_objects SET lifecycle_state='pending_delete' WHERE id=$1", [mediaId]);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await pool.query("UPDATE media_objects SET lifecycle_state='quarantine' WHERE id=$1", [mediaId]);
+    await pool.query("UPDATE users SET status='blocked' WHERE id=$1", [listener.id]);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await pool.query("UPDATE users SET status='active' WHERE id=$1", [listener.id]);
+    await assert.rejects(revokeAlbumAccountAccess(pool, stranger, draft.id, listener.id), e => e.code === 'not_found');
+    await revokeAlbumAccountAccess(pool, owner, draft.id, listener.id);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+    await grantAlbumAccountAccess(pool, owner, draft.id, opts);
+    await pool.query("UPDATE album_draft_account_grants SET rights_confirmed_at=now()-interval '2 days', expires_at=now()-interval '1 day' WHERE album_id=$1", [draft.id]);
+    await assert.rejects(getAccountSharedAlbum(pool, listener, draft.id), e => e.code === 'not_found');
+  } finally { await db.close(); }
+});

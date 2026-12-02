@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_MIGRATIONS_DIR = fileURLToPath(new URL('./migrations/', import.meta.url));
-export const PLATFORM_SCHEMA_VERSION = '009_private_album_drafts.sql';
+export const PLATFORM_SCHEMA_VERSION = '010_private_album_account_access.sql';
 const MIGRATION_NAME = /^\d{3}_[a-z0-9_]+\.sql$/;
 const ADVISORY_LOCK = [22_089, 21_326];
 

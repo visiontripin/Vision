@@ -55,10 +55,11 @@ describe('platform PostgreSQL schema (PGlite)', () => {
         '007_tts_cost_ledger.sql',
         '008_playback_sessions.sql',
         '009_private_album_drafts.sql',
+        '010_private_album_account_access.sql',
       ],
-      current: 9,
+      current: 10,
     });
-    assert.deepEqual(migrationResults.second, { applied: [], current: 9 });
+    assert.deepEqual(migrationResults.second, { applied: [], current: 10 });
 
     const tables = await database.query(`
       SELECT table_name FROM information_schema.tables
@@ -66,7 +67,7 @@ describe('platform PostgreSQL schema (PGlite)', () => {
     `);
     const tableNames = new Set(tables.rows.map(({ table_name }) => table_name));
     for (const name of [
-      'users', 'artist_profiles', 'tracks', 'media_objects', 'moderation_queue', 'album_drafts', 'album_draft_tracks',
+      'users', 'artist_profiles', 'tracks', 'media_objects', 'moderation_queue', 'album_drafts', 'album_draft_tracks', 'album_draft_account_grants',
       'rights_claims', 'platform_audit_events', 'play_events', 'playback_sessions', 'taste_profiles', 'radio_sessions',
       'radio_schedule', 'radio_scripts', 'tts_cache', 'tts_generation_ledger', 'upload_intents', 'platform_outbox',
     ]) assert.ok(tableNames.has(name), `expected migrated table ${name}`);
@@ -105,9 +106,9 @@ describe('platform PostgreSQL schema (PGlite)', () => {
     });
     await assert.rejects(
       assertPlatformSchemaCurrent(stalePool),
-      /Platform schema is at 007_tts_cost_ledger\.sql, expected 009_private_album_drafts\.sql/,
+      /Platform schema is at 007_tts_cost_ledger\.sql, expected 010_private_album_account_access\.sql/,
     );
-    assert.equal(await assertPlatformSchemaCurrent(database), '009_private_album_drafts.sql');
+    assert.equal(await assertPlatformSchemaCurrent(database), '010_private_album_account_access.sql');
   });
 
   test('migration 008 keeps one historical play_30s milestone per session before indexing', async () => {
@@ -140,7 +141,7 @@ describe('platform PostgreSQL schema (PGlite)', () => {
       `, [firstMilestone, '20000000-0000-4000-8000-000000000002', session]);
 
       const afterUpgrade = await runPlatformMigrations(upgradePool, { directory: MIGRATIONS_DIR });
-      assert.deepEqual(afterUpgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql']);
+      assert.deepEqual(afterUpgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql', '010_private_album_account_access.sql']);
       const milestones = await upgradeDb.query(`
         SELECT event_id FROM play_events WHERE session_id = $1 AND kind = 'play_30s'
       `, [session]);

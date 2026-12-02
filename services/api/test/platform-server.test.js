@@ -78,8 +78,8 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 200);
       assert.equal(health.body.schemaReady, true);
       assert.equal(health.body.rateLimitReady, true);
-      assert.equal(health.body.migration, '009_private_album_drafts.sql');
-      assert.equal(health.body.requiredMigration, '009_private_album_drafts.sql');
+      assert.equal(health.body.migration, '010_private_album_account_access.sql');
+      assert.equal(health.body.requiredMigration, '010_private_album_account_access.sql');
       assert.ok(health.response.headers.get('x-request-id'));
       assert.equal(health.response.headers.get('cache-control'), 'no-store');
 
@@ -174,7 +174,7 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 503);
       assert.equal(health.body.schemaReady, false);
       assert.equal(health.body.migration, '007_tts_cost_ledger.sql');
-      assert.equal(health.body.requiredMigration, '009_private_album_drafts.sql');
+      assert.equal(health.body.requiredMigration, '010_private_album_account_access.sql');
     });
   });
 

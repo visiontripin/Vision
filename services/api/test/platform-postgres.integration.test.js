@@ -25,6 +25,7 @@ const MIGRATION_NAMES = [
   '007_tts_cost_ledger.sql',
   '008_playback_sessions.sql',
   '009_private_album_drafts.sql',
+  '010_private_album_account_access.sql',
 ];
 
 test('platform stack works on PostgreSQL 16 with pgvector', {
@@ -45,7 +46,7 @@ test('platform stack works on PostgreSQL 16 with pgvector', {
 
     // Apply the known-good 001–007 history with concurrent runners, then seed
     // retries that migration 008 must collapse before creating its unique index.
-    const priorVersions = MIGRATION_NAMES.slice(0, -2);
+    const priorVersions = MIGRATION_NAMES.slice(0, 7);
     for (const name of priorVersions) {
       await copyFile(path.join(MIGRATIONS_DIR, name), path.join(priorMigrationsDir, name));
     }
@@ -67,7 +68,7 @@ test('platform stack works on PostgreSQL 16 with pgvector', {
     `, [firstHistoricalMilestoneId, '20000000-0000-4000-8000-000000000002', historicalSessionId]);
 
     const upgrade = await runPlatformMigrations(pool);
-    assert.deepEqual(upgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql']);
+    assert.deepEqual(upgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql', '010_private_album_account_access.sql']);
     assert.equal(upgrade.current, MIGRATION_NAMES.length);
     const [rerunA, rerunB] = await Promise.all([runPlatformMigrations(pool), runPlatformMigrations(pool)]);
     assert.deepEqual(rerunA.applied, []);
