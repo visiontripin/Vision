@@ -7,6 +7,11 @@ let selection = 0;
 let currentUser = null;
 let uploadState = null;
 let uploading = false;
+// Pages builds replace this exact constant with a repository-pinned HTTPS
+// origin; the local build always uses the current server. Never read the
+// backend from a query string, invitation or arbitrary localStorage value.
+const backendOrigin = location.origin;
+const apiUrl = path => backendOrigin === location.origin ? path : new URL(path, backendOrigin).href;
 let coverObjectUrl = null;
 let draftCursor = null;
 const status = message => { $('status').textContent = message; };
@@ -22,7 +27,7 @@ if (!safeOrigin) { $('login-button').disabled = true; $('register-button').disab
 // safe for writes. Respect the bounded server-provided delay for large albums.
 async function fetchWithRateRetry(path, options) {
   for (let attempt = 0; ; attempt++) {
-    const response = await fetch(path, options);
+    const response = await fetch(apiUrl(path), { ...options, redirect: 'error' });
     if (response.status !== 429 || attempt >= 3) return response;
     const seconds = Number(response.headers?.get('retry-after'));
     if (!Number.isFinite(seconds) || seconds < 1 || seconds > 65) return response;
@@ -82,8 +87,8 @@ async function play(track) {
     status('Подготавливаем трек…');
     const media = await request(`/api/v2/shared-albums/${encodeURIComponent(activeAlbum.id)}/tracks/${encodeURIComponent(track.id)}/media?transport=proxy`);
     if (currentSelection !== selection) return;
-    const url = new URL(media.url, location.origin);
-    if (url.origin !== location.origin) throw new Error('Небезопасный адрес аудио.');
+    const url = new URL(media.url, backendOrigin);
+    if (url.origin !== backendOrigin) throw new Error('Небезопасный адрес аудио.');
     if (!secureUrl(url) || url.username || url.password || (location.protocol === 'https:' && url.protocol !== 'https:')) throw new Error('Небезопасный адрес аудио.');
     const audio = $('audio');
     audio.src = url.href;
@@ -129,7 +134,7 @@ async function openAlbum(id) {
 
 async function loadCover(albumId, currentSelection) {
   try {
-    const response = await fetch(`/api/v2/shared-albums/${encodeURIComponent(albumId)}/cover`, { headers: { authorization: `Bearer ${accessToken}` }, cache: 'no-store', credentials: 'omit' });
+    const response = await fetch(apiUrl(`/api/v2/shared-albums/${encodeURIComponent(albumId)}/cover`), { headers: { authorization: `Bearer ${accessToken}` }, cache: 'no-store', credentials: 'omit', redirect: 'error' });
     if (!response.ok || !/^image\/jpeg(?:;|$)/i.test(response.headers.get('content-type') || '')) return;
     const blob = await response.blob();
     if (currentSelection !== selection) return;
@@ -270,7 +275,7 @@ $('upload-form').addEventListener('submit', async event => {
     }
     status('Предоставляем доступ…');
     await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientId: state.recipient, rightsConfirmed: true, durationDays: 30 } });
-    const link = new URL('/family', location.origin); link.searchParams.set('album', state.draft.id);
+    const link = new URL(location.pathname, location.origin); link.searchParams.set('album', state.draft.id);
     $('share-link').value = link.href;
     $('share-result').hidden = false;
     $('upload-button').hidden = true;
@@ -313,7 +318,7 @@ $('draft-access-form').addEventListener('submit', async event => {
   try {
     await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access`, { method: 'POST', body: { recipientId: recipient, rightsConfirmed: true, durationDays: 30 } });
     if (accessToken !== sessionToken) return;
-    const link = new URL('/family', location.origin); link.searchParams.set('album', albumId);
+    const link = new URL(location.pathname, location.origin); link.searchParams.set('album', albumId);
     $('draft-share-link').value = link.href; $('draft-share-result').hidden = false;
     status('Доступ предоставлен на 30 дней. Альбом откроется после обработки всех треков.');
   } catch (error) { status(error.message || 'Не удалось предоставить доступ.'); }

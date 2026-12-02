@@ -107,6 +107,33 @@ describe('isolated v2 platform HTTP API', () => {
     });
   });
 
+  test('Pages CORS is disabled by default and tightly limits origin, routes, methods and headers', async () => {
+    const trusted = 'https://visiontripin.github.io';
+    const preflight = async (base, path, origin, method = 'POST', headers = 'authorization,content-type') => fetch(base + path, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': method, 'access-control-request-headers': headers } });
+    await withServer({}, async base => {
+      const disabled = await preflight(base, '/api/v2/auth/login', trusted);
+      assert.notEqual(disabled.status, 204);
+      assert.equal(disabled.headers.get('access-control-allow-origin'), null);
+    });
+    await withServer({ pagesCorsEnabled: true }, async base => {
+      const ok = await preflight(base, '/api/v2/auth/login', trusted);
+      assert.equal(ok.status, 204);
+      assert.equal(ok.headers.get('access-control-allow-origin'), trusted);
+      assert.equal(ok.headers.get('access-control-allow-credentials'), null);
+      assert.match(ok.headers.get('vary'), /Origin/);
+      const wrong = await preflight(base, '/api/v2/auth/login', 'https://evil.example');
+      assert.notEqual(wrong.status, 204);
+      assert.equal(wrong.headers.get('access-control-allow-origin'), null);
+      assert.equal((await preflight(base, '/api/v2/auth/login', trusted, 'DELETE')).status, 403);
+      assert.equal((await preflight(base, '/api/v2/auth/login', trusted, 'POST', 'x-evil')).status, 403);
+      const nonFamily = await preflight(base, '/api/v2/admin/claims', trusted, 'GET', 'authorization');
+      assert.equal(nonFamily.headers.get('access-control-allow-origin'), null);
+      const direct = await fetch(base + '/api/v2/auth/login', { method: 'POST', headers: { origin: trusted, 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(direct.headers.get('access-control-allow-origin'), trusted);
+      assert.match(direct.headers.get('access-control-expose-headers'), /Retry-After/);
+    });
+  });
+
   test('experimental album draft routes are disabled by default', async () => {
     await withServer({}, async base => {
       const id = '8ccf7200-197d-4e0c-a738-f8af221e01e2';

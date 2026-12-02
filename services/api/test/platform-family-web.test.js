@@ -224,3 +224,36 @@ test('owner can recover an album, grant and revoke access after signing in again
     assert.equal(form.elements.recipient.value, '');
   } finally { f.close(); }
 });
+
+test('Pages client sends credentials only to the pinned backend and keeps invitation links on the site', async () => {
+  const dom = new JSDOM(html, { url: `https://visiontripin.github.io/Vision/?album=${albumId}&server=https://evil.example`, runScripts: 'outside-only' });
+  try {
+    const win = dom.window;
+    const calls = [];
+    win.HTMLMediaElement.prototype.pause = function () {};
+    win.HTMLMediaElement.prototype.load = function () {};
+    win.HTMLMediaElement.prototype.play = async function () {};
+    win.fetch = async (url, options = {}) => {
+      const target = new URL(url, win.location.href); calls.push({ target, options });
+      assert.equal(target.origin, 'https://family.example.test');
+      assert.equal(options.redirect, 'error');
+      let data;
+      if (target.pathname.endsWith('/login')) data = { accessToken: 'fixture-access', refreshToken: 'fixture-refresh', user: { id: accountId, displayName: 'Listener', role: 'listener' } };
+      else if (target.pathname.endsWith('/logout')) data = { ok: true };
+      else if (target.pathname.endsWith('/cover')) return { ok: false, status: 404 };
+      else if (target.pathname.endsWith('/media')) data = { url: `/api/v2/shared-albums/${albumId}/tracks/${trackId}/stream?ticket=fixture` };
+      else data = { id: albumId, title: 'Album', artistDisplay: 'Artist', tracks: [{ id: trackId, position: 1, title: 'Track' }] };
+      return { ok: true, status: 200, json: async () => data };
+    };
+    win.eval(script.replace('const backendOrigin = location.origin;', 'const backendOrigin = "https://family.example.test";'));
+    const form = win.document.getElementById('login-form');
+    form.elements.email.value = 'test@example.test'; form.elements.password.value = 'synthetic password';
+    form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick();
+    assert.equal(win.document.getElementById('album-title').textContent, 'Album');
+    win.document.querySelector('#tracks button').click(); await tick(); await tick();
+    assert.equal(new URL(win.document.getElementById('audio').src).origin, 'https://family.example.test');
+    assert.ok(calls.every(call => call.target.origin !== 'https://evil.example'));
+    assert.equal(win.localStorage.length, 0);
+  } finally { dom.window.close(); }
+});

@@ -44,6 +44,8 @@ const MAX_JSON_BYTES = 16 * 1024;
 const MAX_EVENT_JSON_BYTES = 256 * 1024;
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const ALBUM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PAGES_ORIGIN = 'https://visiontripin.github.io';
+const CORS_HEADERS = new Set(['authorization', 'content-type', 'idempotency-key', 'range']);
 const FAMILY_ASSETS = new Map([
   ['/family', ['index.html', 'text/html; charset=utf-8']],
   ['/family/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
@@ -217,7 +219,7 @@ function bearerToken(req) {
 /**
  * Creates the isolated v2 platform API. It is deliberately separate from the
  * legacy SQLite HTTP server until a reviewed cutover is approved.
- * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean, familyInvitationsEnabled?: boolean,
+ * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean, familyInvitationsEnabled?: boolean, pagesCorsEnabled?: boolean,
  *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, familyUiEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
  *   rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
  *   metricsToken?: string, ttsProvider?: import('./voice.js').TtsProvider}} options
@@ -227,6 +229,7 @@ export function createPlatformServer({
   secret,
   registrationEnabled = false,
   familyInvitationsEnabled = false,
+  pagesCorsEnabled = false,
   uploadsEnabled = false,
   albumDraftsEnabled = false,
   familyUiEnabled = false,
@@ -267,7 +270,7 @@ export function createPlatformServer({
       }));
     });
     void handleRequest(req, res, {
-      pool, signingKey, registrationEnabled, familyInvitationsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+      pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
@@ -278,7 +281,7 @@ export function createPlatformServer({
 
 async function handleRequest(req, res, context) {
   const {
-    pool, signingKey, registrationEnabled, familyInvitationsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+    pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
     rateLimiter, metricsToken, metrics, ttsProvider, requestId,
   } = context;
   const method = String(req.method || 'GET').toUpperCase();
@@ -328,6 +331,31 @@ async function handleRequest(req, res, context) {
     if (!methods) {
       sendJson(res, 404, { error: { code: 'not_found', message: 'Route not found.', request_id: requestId } });
       return;
+    }
+    // Strict opt-in: only our Pages origin, only known family routes; never
+    // allow credentialed cookies or reflect arbitrary origins/headers.
+    const familyRoute = pathname === '/api/v2/auth/register-invited' || pathname === '/api/v2/auth/login' || pathname === '/api/v2/auth/logout' || pathname === '/api/v2/me/artist' || pathname === '/api/v2/uploads' || pathname === '/api/v2/album-drafts' || uploadContentMatch || uploadCompleteMatch || albumCoverMatch || sharedAlbumCoverMatch || albumGrantMatch || albumRevokeMatch || sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch || albumDraftMatch;
+    if (pagesCorsEnabled && familyRoute) {
+      res.setHeader('Vary', 'Origin');
+      if (req.headers.origin === PAGES_ORIGIN) {
+        res.setHeader('Access-Control-Allow-Origin', PAGES_ORIGIN);
+        res.setHeader('Access-Control-Expose-Headers', 'Retry-After, Content-Range, Accept-Ranges');
+        if (method === 'OPTIONS') {
+          const requestedMethod = String(req.headers['access-control-request-method'] || '').toUpperCase();
+          const headers = String(req.headers['access-control-request-headers'] || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+          if (!methods.includes(requestedMethod) || headers.some(value => !CORS_HEADERS.has(value))) {
+            sendJson(res, 403, { error: { code: 'cors_denied', message: 'Preflight not allowed.', request_id: requestId } });
+            return;
+          }
+          if (!await enforceRateLimit(rateLimiter, PLATFORM_RATE_LIMIT_POLICIES.apiReadIp, requestAddressSubject(req), res, requestId)) return;
+          res.setHeader('Access-Control-Allow-Methods', methods.join(', '));
+          res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key, Range');
+          res.setHeader('Access-Control-Max-Age', '300');
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+      }
     }
     if (!methods.includes(method)) {
       res.setHeader('Allow', methods.join(', '));
