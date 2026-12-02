@@ -13,6 +13,9 @@ let uploading = false;
 // origin; the local build always uses the current server. Never read the
 // backend from a query string, invitation or arbitrary localStorage value.
 const backendOrigin = location.origin;
+// Pages is listener-only in the private alpha; uploading remains on the PC.
+const listenerOnly = false;
+if (listenerOnly) { $('upload-panel').hidden = true; $('library-panel').hidden = true; $('nav-upload').hidden = true; }
 const apiUrl = path => backendOrigin === location.origin ? path : new URL(path, backendOrigin).href;
 let coverObjectUrl = null;
 let draftCursor = null;

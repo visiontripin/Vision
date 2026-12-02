@@ -34,6 +34,7 @@ test('disabled build preserves the existing site; enabled build pins the reviewe
     assert.match(script, /const backendOrigin = "https:\/\/media\.example\.test"/);
     assert.doesNotMatch(script, /searchParams\.get\(['"](?:server|backend|api)/);
     assert.match(script, /redirect: 'error'/);
+    assert.match(script, /const listenerOnly = true;/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

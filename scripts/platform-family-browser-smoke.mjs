@@ -82,7 +82,7 @@ try {
     }, `https://family.example.test:${proxy.address().port}`);
     assert.equal(accepted, false, 'CORS must reject a hostile origin even in the synthetic loopback test');
   }
-  async function account(name) {
+  async function account(name, ownerLocal = false) {
     const context = await browser.newContext({ ignoreHTTPSErrors: pagesTest }); contexts.push(context);
     if (pagesTest) {
       await context.route('https://visiontripin.github.io/**', async route => {
@@ -99,7 +99,7 @@ try {
     page.on('response', response => { const url = new URL(response.url()); if (url.pathname.startsWith('/api/v2/')) diagnostics.push(`response ${url.pathname} ${response.status()}`); });
     page.on('pageerror', error => { diagnostics.push(`page-error ${error.name}`); });
     page.on('console', message => { if (message.type() === 'error') diagnostics.push(`console ${message.text().replace(/https?:\/\/[^\s]+/g, '[url]').slice(0, 500)}`); });
-    await page.goto(siteUrl);
+    await page.goto(ownerLocal ? `${base}/family` : siteUrl);
     await page.locator('.register-panel summary').click();
     const form = page.locator('#register-form');
     await form.locator('[name=invitationCode]').fill(issue());
@@ -114,7 +114,7 @@ try {
     await page.locator('#album-panel').waitFor({ state: 'visible' });
     return { context, page, diagnostics, email: `${name}-${suffix}@example.test` };
   }
-  const owner = await account('browserowner');
+  const owner = await account('browserowner', pagesTest);
   const listener = await account('browserlistener');
   await owner.page.locator('#upload-panel summary').click();
   const form = owner.page.locator('#upload-form');
@@ -128,7 +128,7 @@ try {
   try { await owner.page.locator('#share-result').waitFor({ state: 'visible', timeout: 120000 }); }
   catch { throw new Error(`Upload UI failed: ${await owner.page.locator('#status').innerText()}; ${owner.diagnostics.slice(-12).join('; ')}; proxy=${proxyEvents.slice(-12).join('; ')}`); }
   const invitation = await owner.page.locator('#share-link').inputValue();
-  assert.ok(invitation.startsWith(`${siteUrl}?album=`));
+  assert.ok(invitation.startsWith(`${pagesTest ? `${base}/family` : siteUrl}?album=`));
   // Navigation clears in-memory tokens; the listener must sign in again.
   let sharedStatus = null;
   listener.page.on('response', response => { if (new URL(response.url()).pathname.startsWith('/api/v2/shared-albums/')) sharedStatus = response.status(); });
