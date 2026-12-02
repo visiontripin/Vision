@@ -32,6 +32,7 @@ internal static class Program
                 !TailscaleDiscovery.IsEmptyServeConfig("null") ||
                 !TailscaleDiscovery.IsEmptyServeConfig("{}") ||
                 TailscaleDiscovery.IsEmptyServeConfig("{\"TCP\":{\"443\":{\"HTTPS\":true}}}") ||
+                TailscaleDiscovery.IsEmptyServeConfig("{\"Foreground\":{\"other\":{}}}") ||
                 TailscaleDiscovery.IsEmptyServeConfig("not json") ||
                 !PortDiagnostics.RelevantPorts(new[] { 9001, 1234, 4402 }, false).SequenceEqual(new[] { 9001 }) ||
                 !PortDiagnostics.RelevantPorts(new[] { 9001, 4402 }, true).SequenceEqual(new[] { 9001, 4402 })) return 1;
@@ -417,6 +418,13 @@ internal sealed class ManagerForm : Form
             "Чтобы отключить туннель, нажмите «Выключить доступ извне» или закройте это окно. Продолжить?",
             "Публичный HTTPS — частная альфа", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (confirm != DialogResult.Yes) return;
+        // Recheck after the dialog, since another application could have
+        // configured Tailscale while the owner was deciding.
+        string? recheckedServe = await ReadTailscaleStatus(exe, "serve", "status", "--json");
+        string? recheckedStatus = await ReadTailscaleStatus(exe, "status", "--json", "--peers=false");
+        if (recheckedServe == null || !TailscaleDiscovery.IsEmptyServeConfig(recheckedServe) ||
+            recheckedStatus == null || TailscaleDiscovery.OriginFromStatus(recheckedStatus) != expected)
+        { Write("Настройки Tailscale изменились во время подтверждения. Туннель не включён."); return; }
         var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         info.ArgumentList.Add("funnel"); info.ArgumentList.Add("--https=443"); info.ArgumentList.Add("http://127.0.0.1:4402");
         var process = Process.Start(info) ?? throw new InvalidOperationException("Не удалось запустить туннель.");
