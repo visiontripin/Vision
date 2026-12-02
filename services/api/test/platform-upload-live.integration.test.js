@@ -362,6 +362,28 @@ test('live services: user registration, signed upload, real ingest, moderation a
       assert.equal((await sharp(Buffer.from(await cover.arrayBuffer())).metadata()).format, 'jpeg');
       assert.equal((await fetch(`${base}/api/v2/album-drafts/${createdId}/cover`, { headers: { authorization: `Bearer ${second.data.accessToken}` } })).status, 404);
       await assert.rejects(getAccountSharedAlbum(pool, listener, createdId), error => error.code === 'not_found', 'unprocessed album must not be accessible yet');
+      // The owner can find an existing draft again and revoke/regrant after
+      // the original upload form is no longer available.
+      win.document.getElementById('refresh-drafts').click();
+      const savedForm = win.document.getElementById('draft-access-form');
+      await waitFor(() => Array.from(savedForm.elements.albumId.options).some(o => o.value === createdId));
+      savedForm.elements.albumId.value = createdId;
+      savedForm.elements.recipient.value = listener.id;
+      const revoked = new Promise(resolve => {
+        const observer = new win.MutationObserver(() => {
+          if (win.document.getElementById('status').textContent.startsWith('Доступ отозван.')) { observer.disconnect(); resolve(); }
+        });
+        observer.observe(win.document.getElementById('status'), { subtree: true, childList: true, characterData: true });
+      });
+      win.document.getElementById('revoke-draft').click();
+      await Promise.race([revoked, new Promise((_, reject) => setTimeout(() => reject(new Error('Timed out revoking restored draft')), 15000))]);
+      const revokedGrant = await pool.query('SELECT revoked_at FROM album_draft_account_grants WHERE album_id=$1 AND recipient_id=$2', [createdId, listener.id]);
+      assert.ok(revokedGrant.rows[0].revoked_at);
+      savedForm.elements.rights.checked = true;
+      savedForm.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+      await waitFor(() => !win.document.getElementById('draft-share-result').hidden);
+      assert.equal(new URL(win.document.getElementById('draft-share-link').value).searchParams.get('album'), createdId);
+
     } finally { ownerDom.window.close(); }
 
   } finally {

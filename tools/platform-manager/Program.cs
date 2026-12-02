@@ -59,6 +59,7 @@ internal sealed class ManagerForm : Form
         Controls.Add(output); Controls.Add(buttons); Controls.Add(note);
         Write("Рабочая папка: " + root);
         Write("Секреты и данные не отправляются разработчикам. Не публикуйте .env.platform.local и резервные копии.");
+        Audit("manager_opened");
     }
     private void AddButton(string text, Func<Task> action)
     {
@@ -76,6 +77,19 @@ internal sealed class ManagerForm : Form
         if (IsDisposed || Disposing) return;
         if (InvokeRequired) { BeginInvoke((Action)(() => Write(message))); return; }
         output.AppendText(message + Environment.NewLine);
+    }
+    // Only fixed event names and numeric exit statuses are persisted. Never
+    // persist process output, tokens, invitation codes, URLs or user data.
+    private void Audit(string eventName, int? exitCode = null)
+    {
+        try
+        {
+            string directory = Path.Combine(root, "logs");
+            Directory.CreateDirectory(directory);
+            string entry = DateTimeOffset.UtcNow.ToString("O") + " " + eventName + (exitCode.HasValue ? " exit=" + exitCode.Value : "") + Environment.NewLine;
+            File.AppendAllText(Path.Combine(directory, "manager-" + DateTime.UtcNow.ToString("yyyy-MM-dd") + ".log"), entry, Encoding.UTF8);
+        }
+        catch { Write("Не удалось записать журнал операций. Проверьте права на папку logs."); }
     }
     private async Task StartStack(bool family)
     {
@@ -139,6 +153,7 @@ internal sealed class ManagerForm : Form
         dialog.Controls.Add(close); dialog.Controls.Add(value); dialog.Controls.Add(explanation);
         dialog.AcceptButton = close;
         dialog.ShowDialog(this);
+        Audit("family_invitation_created");
         Write("Одноразовый код регистрации создан; его значение не записано в журнал.");
     }
     private async Task Backup()
@@ -200,10 +215,12 @@ internal sealed class ManagerForm : Form
         using var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
         process.ErrorDataReceived += (_, e) => { if (e.Data != null) Write(e.Data); };
-        if (!process.Start()) throw new InvalidOperationException("Не удалось запустить процесс.");
+        Audit("command_started_" + command);
+        if (!process.Start()) { Audit("command_start_failed_" + command); throw new InvalidOperationException("Не удалось запустить процесс."); }
         process.BeginOutputReadLine(); process.BeginErrorReadLine();
         await process.WaitForExitAsync();
         process.WaitForExit(); // drain redirected output callbacks
+        Audit("command_finished_" + command, process.ExitCode);
         Write($"Команда {command}: код завершения {process.ExitCode}.");
         return process.ExitCode == 0;
     }
@@ -214,6 +231,7 @@ internal sealed class ManagerForm : Form
             using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             using var response = await client.GetAsync("http://127.0.0.1:4400/api/v2/health");
             var text = await response.Content.ReadAsStringAsync();
+            Audit("health_http", (int)response.StatusCode);
             Write($"Проверка API: HTTP {(int)response.StatusCode} {text}");
         }
         catch (HttpRequestException error) { Write("API недоступен: " + error.Message); }

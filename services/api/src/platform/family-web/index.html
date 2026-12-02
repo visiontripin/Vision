@@ -43,6 +43,15 @@
         <ol class="upload-progress" id="upload-progress"></ol>
         <div id="share-result" hidden><p>Ссылка для приглашённого аккаунта (альбом будет доступен после обработки всех треков):</p><input id="share-link" readonly><button type="button" class="outline" id="copy-link">Скопировать ссылку</button> <button type="button" class="outline" id="revoke-link">Отозвать доступ</button><p class="hint">Ссылка работает только с устройства, которое может безопасно подключиться к этому серверу.</p></div>
       </details>
+      <details class="upload-panel" id="library-panel"><summary>Мои загруженные альбомы <span>＋</span></summary>
+        <p>После повторного входа обновите список, чтобы снова предоставить или отозвать доступ к альбому.</p>
+        <button type="button" class="outline" id="refresh-drafts">Обновить список</button> <button type="button" class="outline" id="more-drafts" hidden>Показать ещё</button>
+        <form id="draft-access-form"><label>Альбом<select name="albumId" required><option value="">Обновите список</option></select></label>
+          <label>ID аккаунта слушателя<input name="recipient" required></label>
+          <label class="confirm"><input name="rights" type="checkbox"><span>Подтверждаю право предоставить слушателю эти записи.</span></label>
+          <div><button class="primary" type="submit">Предоставить доступ на 30 дней</button> <button class="outline" type="button" id="revoke-draft">Отозвать доступ</button></div>
+        </form><div id="draft-share-result" hidden><p>Ссылка для указанного аккаунта:</p><input id="draft-share-link" readonly><button type="button" class="outline" id="copy-draft-link">Скопировать ссылку</button></div>
+      </details>
       <div class="account-id">Ваш ID для приглашения <code id="account-id"></code><button class="outline" type="button" id="copy-id">Скопировать</button></div>
     </section>
     <p class="status" role="status" aria-live="polite" id="status"></p>

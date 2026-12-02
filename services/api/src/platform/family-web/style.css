@@ -4,3 +4,5 @@
 
 .cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .register-panel{border-top:1px solid #34483c;margin-top:20px;padding-top:16px}.register-panel summary{cursor:pointer;color:#bceca9;font-size:13px;font-weight:700}.register-panel p{margin:12px 0!important}.register-panel form{margin-top:12px}
+
+select{display:block;width:100%;margin-top:8px;padding:13px 14px;color:#f4faf3;background:#101c17;border:1px solid #385044;border-radius:9px;font:inherit;font-size:14px}#draft-access-form{margin-top:14px}#draft-share-result{margin-top:15px}#draft-share-result .outline{margin-top:10px}

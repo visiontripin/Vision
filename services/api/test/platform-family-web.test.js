@@ -31,7 +31,9 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
     else if (url === '/api/v2/auth/logout') {
       if (logoutFails) return { ok: false, status: 503 };
       data = { ok: true };
-    } else if (url === '/api/v2/uploads') {
+    } else if (url === '/api/v2/album-drafts?limit=50') data = { items: [{ id: albumId, title: '<unsafe>', artistDisplay: 'Artist' }], nextCursor: accountId };
+    else if (url === `/api/v2/album-drafts?limit=50&after=${accountId}`) data = { items: [{ id: trackId, title: 'Another', artistDisplay: 'Artist' }], nextCursor: null };
+    else if (url === '/api/v2/uploads') {
       if (rateLimitOnce && !rateLimited) { rateLimited = true; return { ok: false, status: 429, headers: { get: () => '1' } }; }
       const payload = JSON.parse(options.body);
       const isFirst = payload.title === 'one';
@@ -193,5 +195,32 @@ test('upload respects a server rate limit and retries the same intent safely', a
     assert.equal(intents.length, 2);
     assert.equal(intents[0].options.headers['Idempotency-Key'], intents[1].options.headers['Idempotency-Key']);
     assert.equal(f.document.getElementById('share-result').hidden, false);
+  } finally { f.close(); }
+});
+
+
+test('owner can recover an album, grant and revoke access after signing in again', async () => {
+  const f = fixture({ uploader: true });
+  try {
+    await login(f);
+    f.document.getElementById('refresh-drafts').click(); await tick(); await tick();
+    const form = f.document.getElementById('draft-access-form');
+    assert.equal(form.elements.albumId.options.length, 2);
+    assert.equal(form.elements.albumId.options[1].textContent, '<unsafe> — Artist');
+    assert.equal(form.querySelector('unsafe'), null);
+    assert.equal(f.document.getElementById('more-drafts').hidden, false);
+    f.document.getElementById('more-drafts').click(); await tick(); await tick();
+    assert.equal(form.elements.albumId.options.length, 3);
+    assert.equal(f.document.getElementById('more-drafts').hidden, true);
+    form.elements.albumId.value = albumId; form.elements.recipient.value = trackId; form.elements.rights.checked = true;
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick();
+    assert.equal(f.document.getElementById('draft-share-link').value, `https://private.test/family?album=${albumId}`);
+    f.document.getElementById('revoke-draft').click(); await tick(); await tick();
+    assert.equal(f.calls.at(-1).options.method, 'DELETE');
+    assert.equal(f.document.getElementById('draft-share-result').hidden, true);
+    f.document.getElementById('logout').click();
+    assert.equal(form.elements.albumId.options.length, 1);
+    assert.equal(form.elements.recipient.value, '');
   } finally { f.close(); }
 });

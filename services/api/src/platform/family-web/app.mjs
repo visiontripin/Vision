@@ -8,6 +8,7 @@ let currentUser = null;
 let uploadState = null;
 let uploading = false;
 let coverObjectUrl = null;
+let draftCursor = null;
 const status = message => { $('status').textContent = message; };
 function secureUrl(url) {
   return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
@@ -65,6 +66,8 @@ function signOut() {
   $('upload-form').reset();
   for (const field of $('upload-form').elements) field.disabled = false;
   $('share-result').hidden = true; $('upload-button').hidden = false; $('upload-progress').replaceChildren();
+  $('draft-access-form').reset(); $('draft-access-form').elements.albumId.replaceChildren(new Option('Обновите список', ''));
+  $('draft-share-result').hidden = true; $('draft-share-link').value = ''; $('more-drafts').hidden = true; draftCursor = null;
   clearAlbum();
   $('account-id').textContent = '';
   $('welcome').textContent = '';
@@ -280,11 +283,63 @@ $('copy-link').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('share-link').value); status('Ссылка скопирована.'); }
   catch { status('Не удалось скопировать автоматически. Скопируйте ссылку вручную.'); }
 });
+async function loadDrafts(append = false) {
+  if (!accessToken) return;
+  const sessionToken = accessToken;
+  try {
+    status('Обновляем список альбомов…');
+    const query = append && draftCursor ? `?limit=50&after=${encodeURIComponent(draftCursor)}` : '?limit=50';
+    const data = await request(`/api/v2/album-drafts${query}`);
+    if (accessToken !== sessionToken) return;
+    const select = $('draft-access-form').elements.albumId;
+    if (!append) select.replaceChildren(new Option('Выберите альбом', ''));
+    for (const album of data.items) {
+      if (!UUID.test(album.id)) continue;
+      const option = document.createElement('option'); option.value = album.id; option.textContent = `${album.title} — ${album.artistDisplay}`; select.append(option);
+    }
+    draftCursor = data.nextCursor || null; $('more-drafts').hidden = !draftCursor;
+    $('draft-share-result').hidden = true;
+    status(data.items.length ? 'Список альбомов обновлён.' : 'Альбомы не найдены.');
+  } catch (error) { status(error.message || 'Не удалось получить список альбомов.'); }
+}
+$('refresh-drafts').addEventListener('click', () => void loadDrafts());
+$('more-drafts').addEventListener('click', () => void loadDrafts(true));
+$('draft-access-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const albumId = form.elements.albumId.value, recipient = form.elements.recipient.value.trim();
+  const sessionToken = accessToken;
+  if (!UUID.test(albumId) || !UUID.test(recipient) || !form.elements.rights.checked) { status('Выберите альбом, укажите ID слушателя и подтвердите права.'); return; }
+  try {
+    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access`, { method: 'POST', body: { recipientId: recipient, rightsConfirmed: true, durationDays: 30 } });
+    if (accessToken !== sessionToken) return;
+    const link = new URL('/family', location.origin); link.searchParams.set('album', albumId);
+    $('draft-share-link').value = link.href; $('draft-share-result').hidden = false;
+    status('Доступ предоставлен на 30 дней. Альбом откроется после обработки всех треков.');
+  } catch (error) { status(error.message || 'Не удалось предоставить доступ.'); }
+});
+$('revoke-draft').addEventListener('click', async () => {
+  const form = $('draft-access-form');
+  const albumId = form.elements.albumId.value, recipient = form.elements.recipient.value.trim();
+  const sessionToken = accessToken;
+  if (!UUID.test(albumId) || !UUID.test(recipient)) { status('Выберите альбом и укажите ID слушателя.'); return; }
+  try {
+    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/access/${encodeURIComponent(recipient)}`, { method: 'DELETE' });
+    if (accessToken !== sessionToken) return;
+    $('draft-share-result').hidden = true; $('draft-share-link').value = '';
+    status('Доступ отозван. Уже полученные данные отозвать нельзя.');
+  } catch (error) { status(error.message || 'Не удалось отозвать доступ.'); }
+});
+$('copy-draft-link').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('draft-share-link').value); status('Ссылка скопирована.'); }
+  catch { status('Не удалось скопировать автоматически. Скопируйте ссылку вручную.'); }
+});
+
 $('revoke-link').addEventListener('click', async () => {
   if (!uploadState?.draft || uploading) return;
   try {
     await request(`/api/v2/album-drafts/${encodeURIComponent(uploadState.draft.id)}/access/${encodeURIComponent(uploadState.recipient)}`, { method: 'DELETE' });
     $('share-result').hidden = true;
-    status('Доступ отозван. Уже выданная ссылка на аудио может работать до 60 секунд.');
+    status('Доступ отозван. Уже полученные данные отозвать нельзя.');
   } catch (error) { status(error.message || 'Не удалось отозвать доступ.'); }
 });
