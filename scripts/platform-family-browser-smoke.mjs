@@ -39,12 +39,14 @@ const password = 'synthetic browser password only 123!';
 let tempRoot;
 let proxy;
 let pagesDirectory;
+const proxyEvents = [];
 let siteUrl = `${base}/family`;
 if (pagesTest) {
   tempRoot = await mkdtemp(path.join(os.tmpdir(), 'vision-pages-browser-'));
   const key = path.join(tempRoot, 'key.pem'), cert = path.join(tempRoot, 'cert.pem');
   command('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=family.example.test']);
   proxy = createHttpsServer({ key: await readFile(key), cert: await readFile(cert) }, (req, res) => {
+    proxyEvents.push(`${req.method} ${String(req.url || '').split('?')[0]} origin=${req.headers.origin || '-'} preflight=${req.headers['access-control-request-method'] || '-'} private-network=${req.headers['access-control-request-private-network'] || '-'}`);
     const upstream = httpRequest({ host: '127.0.0.1', port: 4400, method: req.method, path: req.url, headers: req.headers }, upstreamResponse => {
       res.writeHead(upstreamResponse.statusCode || 502, upstreamResponse.headers);
       upstreamResponse.pipe(res);
@@ -82,6 +84,7 @@ try {
     page.on('requestfailed', request => { diagnostics.push(`request-failed ${new URL(request.url()).pathname} ${request.failure()?.errorText || 'unknown'}`); });
     page.on('response', response => { const url = new URL(response.url()); if (url.pathname.startsWith('/api/v2/')) diagnostics.push(`response ${url.pathname} ${response.status()}`); });
     page.on('pageerror', error => { diagnostics.push(`page-error ${error.name}`); });
+    page.on('console', message => { if (message.type() === 'error') diagnostics.push(`console ${message.text().replace(/https?:\/\/[^\s]+/g, '[url]').slice(0, 500)}`); });
     await page.goto(siteUrl);
     await page.locator('.register-panel summary').click();
     const form = page.locator('#register-form');
@@ -91,7 +94,7 @@ try {
     await form.locator('[name=password]').fill(password);
     await form.locator('button').click();
     try { await page.getByText('Аккаунт создан. Теперь войдите со своим паролем.').waitFor(); }
-    catch { throw new Error(`Registration UI failed: ${await page.locator('#status').innerText()}; ${diagnostics.slice(-12).join('; ')}`); }
+    catch { throw new Error(`Registration UI failed: ${await page.locator('#status').innerText()}; ${diagnostics.slice(-12).join('; ')}; proxy=${proxyEvents.slice(-8).join('; ')}`); }
     await page.locator('#login-form [name=password]').fill(password);
     await page.locator('#login-button').click();
     await page.locator('#album-panel').waitFor({ state: 'visible' });
