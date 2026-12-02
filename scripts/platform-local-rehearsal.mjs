@@ -37,7 +37,9 @@ export function isolatedCompose(text, image) {
   // Fail closed if new host port mappings are added to the baseline compose file.
   if (/^\s*ports\s*:/m.test(result)) throw new Error('Unexpected port mapping in Compose; refusing rehearsal.');
   if ((result.match(/vision-platform-local:dev/g) || []).length !== 2) throw new Error('Unexpected platform image configuration.');
-  return result.replaceAll('vision-platform-local:dev', image);
+  const endpoint = 'PLATFORM_S3_PUBLIC_ENDPOINT: http://127.0.0.1:9001';
+  if (result.split(endpoint).length !== 2) throw new Error('Unexpected storage endpoint; refusing rehearsal.');
+  return result.replace(endpoint, 'PLATFORM_S3_PUBLIC_ENDPOINT: http://storage:9000').replaceAll('vision-platform-local:dev', image);
 }
 
 function run(program, args, cwd, env) {
@@ -100,6 +102,10 @@ export async function rehearsal(backupPath, { prepareOnly = false, syntheticStor
       // Added only to the fresh isolated project, never the original server or backup.
       const key = 'media/12345678-1234-4234-8234-123456789012/22345678-1234-4234-8234-123456789012/32345678-1234-4234-8234-123456789012';
       if (manifest.objects.files.some(object => object.key === key)) throw new Error('Synthetic fixture key already exists in the source; refusing to overwrite.');
+      const audioScript = readFileSync(path.join(temp, 'scripts', 'platform-rehearsal-audio.mjs'), 'utf8');
+      const fixtureCommand = phase => run('docker', [...composeArgs, 'exec', '-T', '-e', 'VISION_REHEARSAL_FIXTURE=isolated-only', 'api', 'node', '--input-type=module', '-e', audioScript, phase], temp, env);
+      console.log('Adding synthetic audio and database record to isolated project only.');
+      fixtureCommand('seed');
       console.log('Adding synthetic storage fixture to isolated project only.');
       run('docker', [...composeArgs, 'exec', '-T', 'storage', 'sh', '-ec', `printf "vision isolated fixture" | mc pipe "local/$1/$2"`, 'sh', bucket, key], temp, env);
       const fixtureBackup = path.join(temp, 'synthetic-fixture-backup');
@@ -108,6 +114,7 @@ export async function rehearsal(backupPath, { prepareOnly = false, syntheticStor
       if (!expectedManifest.objects.files.some(object => object.key === key)) throw new Error('Synthetic fixture missing from backup.');
       run(process.execPath, [script, 'restore', fixtureBackup, '--confirm'], temp, env);
       run(process.execPath, [script, 'up'], temp, env);
+      fixtureCommand('verify');
     }
     console.log('Comparing restored storage contents with the source backup...');
     const verificationBackup = path.join(temp, 'verification-backup');

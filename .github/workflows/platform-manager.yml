@@ -7,7 +7,7 @@ on:
       - 'tools/platform-manager/**'
       - '.github/workflows/platform-manager.yml'
       - 'scripts/platform-local*.mjs'
-      - 'scripts/platform-rehearsal-windows-smoke.mjs'
+      - 'scripts/platform-rehearsal-*.mjs'
       - 'services/api/src/platform/**'
       - 'compose.platform.local.yml'
       - 'Dockerfile.platform'
@@ -33,7 +33,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force release/runtime, release/scripts, release/services/api/src | Out-Null
           Copy-Item (Get-Command node).Source release/runtime/node.exe
-          Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs, scripts/platform-local-rehearsal.mjs release/scripts/
+          Copy-Item scripts/platform-local.mjs, scripts/platform-local-data.mjs, scripts/platform-local-rehearsal.mjs, scripts/platform-rehearsal-audio.mjs release/scripts/
           Copy-Item -Recurse services/api/src/* release/services/api/src/
           Copy-Item package.json, package-lock.json, Dockerfile.platform, compose.platform.local.yml release/
           Copy-Item .dockerignore release/dockerignore.template
@@ -86,7 +86,7 @@ jobs:
             mkdir -p "$package/scripts" "$package/services/api"
             cp package.json package-lock.json Dockerfile.platform compose.platform.local.yml .env.platform.local "$package/"
             cp .dockerignore "$package/dockerignore.template"
-            cp scripts/platform-local.mjs scripts/platform-local-data.mjs scripts/platform-local-rehearsal.mjs "$package/scripts/"
+            cp scripts/platform-local.mjs scripts/platform-local-data.mjs scripts/platform-local-rehearsal.mjs scripts/platform-rehearsal-audio.mjs "$package/scripts/"
             cp -R services/api/src "$package/services/api/"
             test ! -e "$package/.dockerignore"
             node "$package/scripts/platform-local-rehearsal.mjs" "$RUNNER_TEMP/source-backup" --synthetic-storage
