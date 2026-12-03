@@ -385,3 +385,54 @@ test('collection covers use authorized requests and are removed on logout', asyn
     assert.equal(f.document.querySelector('#shared-albums img'), null);
   } finally { f.close(); }
 });
+
+test('local owner may upload privately before a listener registers and start another album', async () => {
+  const f = fixture({ uploader: true });
+  try {
+    await login(f);
+    const form = f.document.getElementById('upload-form');
+    form.elements.title.value = 'Private'; form.elements.artist.value = 'Artist'; form.elements.rights.checked = true;
+    Object.defineProperty(form.elements.files, 'files', { configurable: true, value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
+    Object.defineProperty(form.elements.cover, 'files', { configurable: true, value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick(); await tick();
+    assert.ok(f.calls.some(c => c.url === `/api/v2/album-drafts/${albumId}/cover`));
+    assert.ok(!f.calls.some(c => c.url === `/api/v2/album-drafts/${albumId}/access`));
+    assert.equal(f.document.getElementById('share-result').hidden, true);
+    assert.match(f.document.getElementById('status').textContent, /предоставьте ему доступ/);
+    f.document.getElementById('new-upload').click();
+    assert.equal(form.elements.title.value, '');
+    assert.equal(f.document.getElementById('upload-button').hidden, false);
+    assert.equal(f.document.getElementById('new-upload').hidden, true);
+  } finally { f.close(); }
+});
+
+test('album player skips with fresh tickets, marks active track and stops on denied next track', async () => {
+  const f = fixture({ twoTracks: true, denyNext: true });
+  try {
+    await login(f);
+    const play = f.document.getElementById('play-album');
+    play.click(); await tick(); await tick();
+    assert.equal(f.document.querySelector('#tracks button').getAttribute('aria-current'), 'true');
+    assert.equal(f.document.getElementById('previous-track').disabled, true);
+    assert.equal(f.document.getElementById('next-track').disabled, false);
+    f.document.getElementById('next-track').click(); await tick(); await tick();
+    assert.match(f.document.getElementById('status').textContent, /Альбом недоступен/);
+    assert.equal(f.document.getElementById('audio').hasAttribute('src'), false);
+    assert.equal(f.document.getElementById('next-track').disabled, true);
+  } finally { f.close(); }
+});
+
+test('album player goes forward and backward with fresh track tickets', async () => {
+  const f = fixture({ twoTracks: true });
+  try {
+    await login(f); f.document.getElementById('play-album').click(); await tick(); await tick();
+    f.document.getElementById('next-track').click(); await tick(); await tick();
+    assert.equal(f.document.getElementById('now-playing').textContent, 'Second');
+    assert.equal(f.document.getElementById('next-track').disabled, true);
+    assert.equal(f.document.getElementById('previous-track').disabled, false);
+    f.document.getElementById('previous-track').click(); await tick(); await tick();
+    assert.equal(f.document.getElementById('now-playing').textContent, '<script>bad()</script>');
+    assert.equal(f.calls.filter(c => c.url === `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media?transport=proxy`).length, 2);
+  } finally { f.close(); }
+});
