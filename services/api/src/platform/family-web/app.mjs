@@ -18,6 +18,9 @@ const listenerOnly = false;
 if (listenerOnly) { $('upload-panel').hidden = true; $('library-panel').hidden = true; $('nav-upload').hidden = true; }
 const apiUrl = path => backendOrigin === location.origin ? path : new URL(path, backendOrigin).href;
 let coverObjectUrl = null;
+const listCoverUrls = new Set();
+let listGeneration = 0;
+function clearListCovers() { ++listGeneration; for (const url of listCoverUrls) URL.revokeObjectURL(url); listCoverUrls.clear(); }
 let draftCursor = null;
 let sharedCursor = null;
 const status = message => { $('status').textContent = message; };
@@ -80,7 +83,7 @@ function signOut() {
   $('share-result').hidden = true; $('upload-button').hidden = false; $('upload-progress').replaceChildren();
   $('draft-access-form').reset(); $('draft-access-form').elements.albumId.replaceChildren(new Option('Обновите список', ''));
   $('draft-share-result').hidden = true; $('draft-share-link').value = ''; $('more-drafts').hidden = true; draftCursor = null;
-  $('shared-albums').replaceChildren(); $('more-shared').hidden = true; $('shared-empty').textContent = ''; sharedCursor = null;
+  clearListCovers(); $('shared-albums').replaceChildren(); $('album-search').value = ''; $('search-empty').hidden = true; $('more-shared').hidden = true; $('shared-empty').textContent = ''; sharedCursor = null;
   clearAlbum();
   $('account-id').textContent = '';
   $('welcome').textContent = '';
@@ -183,18 +186,45 @@ async function loadSharedAlbums(append = false) {
     const data = await request(`/api/v2/shared-albums${query}`);
     if (sessionToken !== accessToken) return;
     const list = $('shared-albums');
-    if (!append) list.replaceChildren();
+    if (!append) { clearListCovers(); list.replaceChildren(); }
     for (const album of data.items) {
       if (!UUID.test(album.id)) continue;
       const li = document.createElement('li'), button = document.createElement('button');
       button.type = 'button'; button.className = 'track'; button.textContent = `${album.title} — ${album.artistDisplay}`;
       button.addEventListener('click', () => { $('album-id').value = album.id; void openAlbum(album.id); });
       li.append(button); list.append(li);
+      void loadListCover(album.id, button, sessionToken, listGeneration);
     }
     sharedCursor = data.nextCursor || null; $('more-shared').hidden = !sharedCursor;
+    filterAlbums();
     $('shared-empty').textContent = list.children.length ? '' : 'Пока нет доступных альбомов. Обновите список позже.';
   } catch { if (sessionToken === accessToken) $('shared-empty').textContent = 'Не удалось обновить список. Попробуйте ещё раз.'; }
 }
+// Covers require the same account-scoped grant as the album; object URLs are
+// short-lived and discarded on refresh/sign-out, never stored in browser storage.
+async function loadListCover(albumId, button, sessionToken, generation) {
+  try {
+    const response = await fetch(apiUrl(`/api/v2/shared-albums/${encodeURIComponent(albumId)}/cover`), { headers: { authorization: `Bearer ${sessionToken}` }, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+    if (!response.ok || !/^image\/jpeg(?:;|$)/i.test(response.headers.get('content-type') || '')) return;
+    const blob = await response.blob();
+    if (sessionToken !== accessToken || generation !== listGeneration || !button.isConnected) return;
+    const url = URL.createObjectURL(blob); listCoverUrls.add(url);
+    const image = document.createElement('img'); image.src = url; image.alt = ''; image.className = 'tile-cover';
+    button.prepend(image);
+  } catch { /* A placeholder remains if a cover is unavailable. */ }
+}
+
+// Search is limited to already loaded grants; never imply an online catalogue search.
+function filterAlbums() {
+  const query = $('album-search').value.trim().toLocaleLowerCase();
+  let shown = 0;
+  for (const item of $('shared-albums').children) {
+    item.hidden = !!query && !item.textContent.toLocaleLowerCase().includes(query);
+    if (!item.hidden) shown++;
+  }
+  $('search-empty').hidden = !query || shown > 0;
+}
+$('album-search').addEventListener('input', filterAlbums);
 $('refresh-shared').addEventListener('click', () => void loadSharedAlbums());
 $('more-shared').addEventListener('click', () => void loadSharedAlbums(true));
 
