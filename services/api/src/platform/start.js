@@ -19,6 +19,7 @@ try {
   const { port, host, registrationEnabled, uploadsEnabled, maxUploadBytes } = getPlatformServerConfig();
   // Explicit local Compose opt-in. Its published ports must remain loopback-only.
   const localFamily = process.env.PLATFORM_LOCAL_FAMILY_MODE === '1';
+  const publicCreators = localFamily && process.env.PLATFORM_PUBLIC_CREATORS === '1';
   const effectiveUploads = uploadsEnabled || localFamily;
   rateLimiter = createPlatformRateLimiter({ secret });
   await rateLimiter.ready();
@@ -28,7 +29,7 @@ try {
   }
   if (effectiveUploads && !storage) throw new Error('Uploads cannot be enabled without configured private S3 storage.');
   server = createPlatformServer({
-    pool, secret, registrationEnabled, uploadsEnabled: effectiveUploads, albumDraftsEnabled: localFamily, familyUiEnabled: localFamily, familyInvitationsEnabled: localFamily, pagesCorsEnabled: localFamily && process.env.PLATFORM_PAGES_CORS === '1', maxUploadBytes, storage, rateLimiter,
+    pool, secret, registrationEnabled: registrationEnabled || publicCreators, publicCreators, uploadsEnabled: effectiveUploads, albumDraftsEnabled: localFamily, familyUiEnabled: localFamily, familyInvitationsEnabled: localFamily, pagesCorsEnabled: localFamily && process.env.PLATFORM_PAGES_CORS === '1', maxUploadBytes, storage, rateLimiter,
     metricsToken: process.env.PLATFORM_METRICS_TOKEN || undefined,
   });
   server.listen(port, host, () => {

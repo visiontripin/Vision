@@ -34,9 +34,7 @@ export async function buildPagesFamily({ root = ROOT, outDir = process.env.OUT_D
   const original = await readFile(path.join(source, 'app.mjs'), 'utf8');
   const needle = 'const backendOrigin = location.origin;';
   if (original.split(needle).length !== 2) throw new Error('Unexpected family client: cannot safely pin backend.');
-  const listenerNeedle = 'const listenerOnly = false;';
-  if (original.split(listenerNeedle).length !== 2) throw new Error('Unexpected family client: cannot enforce listener-only Pages mode.');
-  const app = original.replace(needle, `const backendOrigin = ${JSON.stringify(origin)};`).replace(listenerNeedle, 'const listenerOnly = true;');
+  const app = original.replace(needle, `const backendOrigin = ${JSON.stringify(origin)};`);
   await writeFile(path.join(assets, 'app.mjs'), app);
   await writeFile(path.join(assets, 'style.css'), await readFile(path.join(source, 'style.css')));
   await writeFile(path.join(dir, 'index.html'), index);

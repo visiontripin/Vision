@@ -17,6 +17,8 @@ if (process.env.PLATFORM_DISPOSABLE_SMOKE !== '1') throw new Error('Refusing to 
 
 const base = 'http://127.0.0.1:4400';
 const pagesTest = process.env.PLATFORM_PAGES_SMOKE === '1';
+const publicCreators = process.env.PLATFORM_PUBLIC_CREATORS_SMOKE === '1';
+if (publicCreators && !pagesTest) throw new Error('Public creator test requires synthetic Pages mode.');
 const binary = process.env.CHROME_BIN || ['/usr/bin/google-chrome', '/usr/bin/chromium-browser', '/usr/bin/chromium'].find(existsSync);
 assert.ok(binary && existsSync(binary), 'Chrome/Chromium is required for browser acceptance');
 function command(command, args, options = {}) {
@@ -102,7 +104,7 @@ try {
     await page.goto(ownerLocal ? `${base}/family` : siteUrl);
     await page.locator('.register-panel summary').click();
     const form = page.locator('#register-form');
-    await form.locator('[name=invitationCode]').fill(issue());
+    if (!publicCreators) await form.locator('[name=invitationCode]').fill(issue());
     await form.locator('[name=displayName]').fill(name);
     await form.locator('[name=email]').fill(`${name}-${suffix}@example.test`);
     await form.locator('[name=password]').fill(password);
@@ -114,7 +116,7 @@ try {
     await page.locator('#album-panel').waitFor({ state: 'visible' });
     return { context, page, diagnostics, email: `${name}-${suffix}@example.test` };
   }
-  const owner = await account('browserowner', pagesTest);
+  const owner = await account('browserowner', pagesTest && !publicCreators);
   const listener = await account('browserlistener');
   await owner.page.locator('#upload-panel summary').click();
   const form = owner.page.locator('#upload-form');
@@ -129,7 +131,7 @@ try {
   try { await owner.page.locator('#share-result').waitFor({ state: 'visible', timeout: 120000 }); }
   catch { throw new Error(`Upload UI failed: ${await owner.page.locator('#status').innerText()}; ${owner.diagnostics.slice(-12).join('; ')}; proxy=${proxyEvents.slice(-12).join('; ')}`); }
   const invitation = await owner.page.locator('#share-link').inputValue();
-  assert.ok(invitation.startsWith(`${pagesTest ? `${base}/family` : siteUrl}?album=`));
+  assert.ok(invitation.startsWith(`${pagesTest && !publicCreators ? `${base}/family` : siteUrl}?album=`));
   // Navigation clears in-memory tokens; the listener must sign in again.
   let sharedStatus = null;
   listener.page.on('response', response => { if (new URL(response.url()).pathname.startsWith('/api/v2/shared-albums/')) sharedStatus = response.status(); });

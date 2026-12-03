@@ -440,6 +440,23 @@ describe('isolated v2 platform HTTP API', () => {
     });
   });
 
+  test('public creator opt-in provides quotas to new and legacy accounts without resetting existing limits', async () => {
+    await withServer({ registrationEnabled: true, publicCreators: true, uploadsEnabled: true, albumDraftsEnabled: true }, async base => {
+      const user = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'public-creator@example.test', password: 'public creator password long', displayName: 'Creator' } });
+      assert.equal(user.response.status, 201);
+      const quota = await pool.query('SELECT storage_limit_bytes, monthly_upload_limit FROM user_quotas WHERE user_id=$1', [user.body.user.id]);
+      assert.equal(Number(quota.rows[0].storage_limit_bytes), 1073741824);
+      assert.equal(quota.rows[0].monthly_upload_limit, 40);
+      await pool.query('UPDATE user_quotas SET storage_limit_bytes=500 WHERE user_id=$1', [user.body.user.id]);
+      await request(base, '/api/v2/uploads', { method: 'POST', token: user.body.accessToken, body: { title: 'a', artistDisplay: 'b', contentType: 'audio/mpeg', sizeBytes: 1 } });
+      assert.equal(Number((await pool.query('SELECT storage_limit_bytes FROM user_quotas WHERE user_id=$1', [user.body.user.id])).rows[0].storage_limit_bytes), 500);
+      await pool.query('DELETE FROM user_quotas WHERE user_id=$1', [user.body.user.id]);
+      await request(base, '/api/v2/uploads', { method: 'POST', token: user.body.accessToken, body: { title: 'a', artistDisplay: 'b', contentType: 'audio/mpeg', sizeBytes: 1 } });
+      assert.equal(Number((await pool.query('SELECT storage_limit_bytes FROM user_quotas WHERE user_id=$1', [user.body.user.id])).rows[0].storage_limit_bytes), 1073741824);
+      assert.equal((await request(base, '/api/v2/uploads', { method: 'POST', body: {} })).response.status, 401);
+    });
+  });
+
   test('experimental album endpoints enforce ownership and preserve track order', async () => {
     await withServer({ registrationEnabled: true, albumDraftsEnabled: true }, async base => {
       const owner = await request(base, '/api/v2/auth/register', { method: 'POST', body: { email: 'album-owner@example.test', password: 'album owner password long', displayName: 'Owner' } });

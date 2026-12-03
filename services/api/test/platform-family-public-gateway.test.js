@@ -57,3 +57,21 @@ test('gateway rejects ambiguous raw request targets before forwarding', async ()
     assert.equal(forwarded, 1);
   } finally { await close(gateway); await close(upstream); }
 });
+
+test('creator gateway is explicitly opt-in and bounds public upload routes', async () => {
+  const seen = [];
+  const upstream = createServer((req, res) => { seen.push({ url: req.url, method: req.method }); req.resume(); res.end('{}'); });
+  const port = await listen(upstream);
+  const gateway = createFamilyPublicGateway({ host: '127.0.0.1', port, publicCreators: true });
+  const target = `http://127.0.0.1:${await listen(gateway)}`;
+  try {
+    const opts = { method: 'POST', headers: { origin: 'https://visiontripin.github.io', 'content-type': 'application/json' }, body: '{}' };
+    for (const path of ['/api/v2/auth/register', '/api/v2/me/artist', '/api/v2/uploads', '/api/v2/album-drafts', `/api/v2/album-drafts/${id}/audience`]) assert.equal((await fetch(target + path, opts)).status, 200, path);
+    assert.equal((await fetch(target + `/api/v2/uploads/${id}/content`, { method: 'PUT', body: 'audio' })).status, 200);
+    assert.equal((await fetch(target + `/api/v2/album-drafts/${id}/cover`, { method: 'PUT', body: 'cover' })).status, 200);
+    assert.equal((await fetch(target + '/api/v2/auth/register', { ...opts, headers: { origin: 'https://evil.example' } })).status, 403);
+    assert.equal((await fetch(target + '/api/v2/uploads', { ...opts, body: 'x'.repeat(16385) })).status, 413);
+    assert.equal((await fetch(target + '/api/v2/admin/claims')).status, 404);
+    assert.ok(seen.some(entry => entry.url.endsWith('/content')));
+  } finally { await close(gateway); await close(upstream); }
+});

@@ -26,7 +26,7 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
     if (remoteBackend && typeof url === 'string' && url.startsWith('https://family.example.test/')) url = url.slice('https://family.example.test'.length);
     calls.push({ url, options, rawUrl });
     let data;
-    if (url === '/api/v2/auth/register-invited') {
+    if (url === '/api/v2/auth/register-invited' || url === '/api/v2/auth/register') {
       if (registrationDisabled) return { ok: false, status: 403 };
       data = { accessToken: 'registered-access', refreshToken: 'registered-refresh', user: { id: accountId } };
     } else if (url === '/api/v2/auth/login') data = { accessToken: 'access-secret', refreshToken: 'refresh-secret', user: { id: accountId, displayName: '<b>Listener</b>', role: uploader ? 'artist' : 'listener' } };
@@ -456,5 +456,19 @@ test('default album publication explicitly opens to registered users only after 
     assert.deepEqual(JSON.parse(f.calls[audience].options.body), { audience: 'registered', rightsConfirmed: true });
     assert.match(f.document.getElementById('status').textContent, /открыт для зарегистрированных/);
     assert.ok(!f.calls.some(c => c.url === `/api/v2/album-drafts/${albumId}/access`));
+  } finally { f.close(); }
+});
+
+
+test('open registration requires no invitation and retains no session', async () => {
+  const f = fixture();
+  try {
+    const form = f.document.getElementById('register-form');
+    form.elements.displayName.value = 'Open listener'; form.elements.email.value = 'open@example.test'; form.elements.password.value = 'long enough password';
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick();
+    assert.deepEqual(f.calls.map(c => c.url), ['/api/v2/auth/register', '/api/v2/auth/logout']);
+    assert.equal(Object.hasOwn(JSON.parse(f.calls[0].options.body), 'invitationCode'), false);
+    assert.equal(f.document.getElementById('album-panel').hidden, true);
   } finally { f.close(); }
 });

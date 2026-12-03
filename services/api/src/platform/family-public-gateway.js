@@ -1,6 +1,6 @@
 // @ts-check
-// Family listener gateway: uploads and native media decoders are never exposed
-// through this boundary. Owner administration remains local-only.
+// Restricted listener gateway by default. Creator routes require explicit opt-in;
+// untrusted media is still processed and has not been independently sandboxed.
 import { createServer, request as httpRequest } from 'node:http';
 
 const ID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
@@ -12,12 +12,26 @@ const routes = [
   route(`/api/v2/shared-albums/${ID}/cover`, ['GET']),
   route(`/api/v2/shared-albums/${ID}/tracks/${ID}/(?:media|stream)`, ['GET']),
 ];
+// The owner must explicitly enable creator mode; otherwise this boundary stays listener-only.
+const creatorRoutes = [
+  route('/api/v2/auth/register', ['POST'], 16384),
+  route('/api/v2/me/artist', ['POST'], 16384),
+  route('/api/v2/uploads', ['POST'], 16384),
+  route(`/api/v2/uploads/${ID}/content`, ['PUT'], 200 * 1024 * 1024),
+  route(`/api/v2/uploads/${ID}/complete`, ['POST'], 16384),
+  route('/api/v2/album-drafts', ['GET', 'POST'], 16384),
+  route(`/api/v2/album-drafts/${ID}`, ['GET', 'DELETE']),
+  route(`/api/v2/album-drafts/${ID}/cover`, ['GET', 'PUT'], 8 * 1024 * 1024),
+  route(`/api/v2/album-drafts/${ID}/audience`, ['POST'], 16384),
+  route(`/api/v2/album-drafts/${ID}/access`, ['POST', 'DELETE'], 16384),
+  route(`/api/v2/album-drafts/${ID}/access/${ID}`, ['DELETE']),
+];
 const ALLOWED_REQUEST_HEADERS = new Set(['origin', 'authorization', 'content-type', 'content-length', 'idempotency-key', 'range', 'access-control-request-method', 'access-control-request-headers']);
 const BLOCKED_RESPONSE_HEADERS = new Set(['set-cookie', 'location', 'connection', 'transfer-encoding']);
 const PAGE_ORIGIN = 'https://visiontripin.github.io';
 
-/** @param {{host?:string, port?:number, maxConcurrent?:number}} [options] */
-export function createFamilyPublicGateway({ host = 'api', port = 4400, maxConcurrent = 8 } = {}) {
+/** @param {{host?:string, port?:number, maxConcurrent?:number, publicCreators?:boolean}} [options] */
+export function createFamilyPublicGateway({ host = 'api', port = 4400, maxConcurrent = 8, publicCreators = false } = {}) {
   let active = 0;
   const server = createServer((req, res) => {
     const fail = (status) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end('{"error":"unavailable"}'); };
@@ -28,7 +42,7 @@ export function createFamilyPublicGateway({ host = 'api', port = 4400, maxConcur
     // target upstream (dot segments, backslashes, absolute form or fragments).
     if (typeof req.url !== 'string' || req.url !== url.pathname + url.search || !req.url.startsWith('/') || req.url.startsWith('//')) { fail(400); return; }
     const path = url.pathname;
-    const match = routes.find(item => item.pattern.test(path));
+    const match = (publicCreators ? [...routes, ...creatorRoutes] : routes).find(item => item.pattern.test(path));
     if (!match || path.includes('%')) { fail(404); return; }
     const method = req.method || '';
     if (method !== 'OPTIONS' && !match.methods.includes(method)) { fail(405); return; }

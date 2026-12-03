@@ -21,10 +21,10 @@
     <section class="card login" id="login-panel">
       <div class="section-icon">✳</div><h2>Войти в Vision</h2><p>Войдите в свой аккаунт, чтобы слушать музыку и открывать доступные вам альбомы.</p>
       <form id="login-form"><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-button" type="submit">Войти <span>↗</span></button></form>
-      <details class="register-panel"><summary>Создать свой аккаунт</summary><p>Для закрытой регистрации нужен одноразовый код от администратора сервера. Каждый создаёт свой аккаунт самостоятельно.</p>
-        <form id="register-form"><label>Код приглашения<input name="invitationCode" autocomplete="off" spellcheck="false" required></label><label>Имя<input name="displayName" maxlength="120" autocomplete="name" required></label><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль (не менее 12 символов)<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><button class="outline" id="register-button" type="submit">Создать аккаунт</button></form>
+      <details class="register-panel"><summary>Создать свой аккаунт</summary><p>Каждый создаёт свой аккаунт самостоятельно. Если сервер работает в закрытом режиме, введите код приглашения.</p>
+        <form id="register-form"><label>Код приглашения (если есть)<input name="invitationCode" autocomplete="off" spellcheck="false"></label><label>Имя<input name="displayName" maxlength="120" autocomplete="name" required></label><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль (не менее 12 символов)<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><button class="outline" id="register-button" type="submit">Создать аккаунт</button></form>
       </details>
-      <div class="privacy">⌁ &nbsp; Доступ только для приглашённых</div>
+      <div class="privacy">⌁ &nbsp; Доступ зависит от режима сервера</div>
     </section>
     <section class="card workspace" id="album-panel" hidden>
       <div class="workspace-head" id="profile"><div><div class="eyebrow">ВАШ ПРОФИЛЬ</div><h2>Ваша музыка</h2><p id="welcome"></p></div><button class="outline" id="logout" type="button">Выйти</button></div>
@@ -39,7 +39,7 @@
       </section>
       <details class="upload-panel" id="upload-panel">
         <summary>Загрузить альбом <span>＋</span></summary>
-        <p>По умолчанию альбом увидят все зарегистрированные пользователи после обработки. Можно сделать его приватным и предоставить доступ выбранным людям.</p>
+        <p>По умолчанию альбом увидят все зарегистрированные пользователи после обработки. Можно сделать его приватным и предоставить доступ выбранным людям. Загрузка через сайт работает, когда владелец включил открытый режим сервера.</p>
         <form id="upload-form">
           <div class="form-grid"><label>Название альбома<input name="title" maxlength="300" required></label><label>Исполнитель<input name="artist" maxlength="120" required></label></div>
           <label>Аудиофайлы<input name="files" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac,.webm" multiple required></label>

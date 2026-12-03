@@ -59,10 +59,10 @@ function composePrefix() {
   return ['compose', '--env-file', ENV_FILE, '-f', COMPOSE_FILE];
 }
 
-function runCompose(prefix, args, { family = false, pages = false } = {}) {
+function runCompose(prefix, args, { family = false, pages = false, creators = false } = {}) {
   const result = spawnSync('docker', [...prefix, ...args], {
     cwd: ROOT,
-    env: { ...process.env, PLATFORM_LOCAL_FAMILY_MODE: family ? '1' : '0', PLATFORM_PAGES_CORS: pages ? '1' : '0' },
+    env: { ...process.env, PLATFORM_LOCAL_FAMILY_MODE: family ? '1' : '0', PLATFORM_PAGES_CORS: pages ? '1' : '0', PLATFORM_PUBLIC_CREATORS: creators ? '1' : '0' },
     stdio: 'inherit',
     windowsHide: true,
   });
@@ -84,7 +84,8 @@ function help() {
   npm run platform:local:init    Create ignored local secrets once
   npm run platform:local:up      Start Postgres, Redis, MinIO, migrate, API and worker
   node scripts/platform-local.mjs up-family  Experimental family mode on this computer only
-  node scripts/platform-local.mjs up-family-gateway  Prepare loopback Pages gateway (no tunnel)
+  node scripts/platform-local.mjs up-family-gateway  Prepare listener-only Pages gateway (no tunnel)
+  node scripts/platform-local.mjs up-public-creators  Experimental open registration and uploads (no tunnel)
   npm run platform:local:migrate Apply/check database migrations
   npm run platform:local:status  Show Compose service status
   npm run platform:local:logs    Follow API, worker and infrastructure logs
@@ -123,11 +124,12 @@ async function main(command, args = []) {
     return;
   }
 
-  if (command === 'up' || command === 'up-family' || command === 'up-family-gateway') {
+  if (command === 'up' || command === 'up-family' || command === 'up-family-gateway' || command === 'up-public-creators') {
     const family = command !== 'up';
-    const pages = command === 'up-family-gateway';
+    const pages = command === 'up-family-gateway' || command === 'up-public-creators';
+    const creators = command === 'up-public-creators';
     // Ensure an earlier opt-in gateway cannot survive switching back to a local-only mode.
-    if (!pages && !runCompose(prefix, ['--profile', 'family-gateway', 'stop', 'family-gateway'], { family, pages })) { process.exitCode = 1; return; }
+    if (!pages && !runCompose(prefix, ['--profile', 'family-gateway', 'stop', 'family-gateway'], { family, pages, creators })) { process.exitCode = 1; return; }
     const steps = [
       ['up', '-d', '--wait', 'database', 'redis', 'storage'],
       ['build', 'api'],
@@ -136,16 +138,16 @@ async function main(command, args = []) {
       ['ps'],
     ];
     for (const args of steps) {
-      if (!runCompose(prefix, args, { family, pages })) {
+      if (!runCompose(prefix, args, { family, pages, creators })) {
         process.exitCode = 1;
         return;
       }
     }
-    if (pages && !runCompose(prefix, ['--profile', 'family-gateway', 'up', '-d', '--no-deps', 'family-gateway'], { family, pages })) { process.exitCode = 1; return; }
-    if (pages) console.log('Experimental restricted gateway on 127.0.0.1:4402; no public tunnel has been started.');
+    if (pages && !runCompose(prefix, ['--profile', 'family-gateway', 'up', '-d', '--no-deps', 'family-gateway'], { family, pages, creators })) { process.exitCode = 1; return; }
+    if (pages) console.log(creators ? 'Experimental open registration and creator uploads gateway on 127.0.0.1:4402; no tunnel has been started.' : 'Experimental restricted gateway on 127.0.0.1:4402; no public tunnel has been started.');
     if (family) console.log('Experimental family UI: http://127.0.0.1:4400/family (this computer only; no internet access).');
     console.log('Local API URL: http://127.0.0.1:4400/api/v2/health');
-    console.log(family ? 'Invitation-only registration and uploads are enabled locally; public registration remains disabled.' : 'Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
+    console.log(creators ? 'Open registration and remote uploads enabled for this experimental stack; risks and abuse controls are not fully reviewed.' : family ? 'Invitation-only registration and uploads are enabled locally; public registration remains disabled.' : 'Local S3 endpoint (private MinIO): http://127.0.0.1:9001; registration/uploads remain disabled.');
     return;
   }
 

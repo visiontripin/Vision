@@ -13,9 +13,6 @@ let uploading = false;
 // origin; the local build always uses the current server. Never read the
 // backend from a query string, invitation or arbitrary localStorage value.
 const backendOrigin = location.origin;
-// Pages is listener-only in the private alpha; uploading remains on the PC.
-const listenerOnly = false;
-if (listenerOnly) { $('upload-panel').hidden = true; $('library-panel').hidden = true; $('nav-upload').hidden = true; }
 const apiUrl = path => backendOrigin === location.origin ? path : new URL(path, backendOrigin).href;
 let coverObjectUrl = null;
 const listCoverUrls = new Set();
@@ -171,7 +168,8 @@ $('register-form').addEventListener('submit', async event => {
   let created = false;
   try {
     status('Создаём аккаунт…');
-    const session = await request('/api/v2/auth/register-invited', { method: 'POST', body: { email, password: form.elements.password.value, displayName: form.elements.displayName.value, invitationCode: form.elements.invitationCode.value.trim() }, authenticated: false });
+    const invitationCode = form.elements.invitationCode.value.trim();
+    const session = await request(invitationCode ? '/api/v2/auth/register-invited' : '/api/v2/auth/register', { method: 'POST', body: { email, password: form.elements.password.value, displayName: form.elements.displayName.value, ...(invitationCode ? { invitationCode } : {}) }, authenticated: false });
     created = true;
     // Registration issues a refresh token. Revoke it; do not retain a session.
     await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: session.refreshToken }, authenticated: false });
@@ -357,7 +355,7 @@ $('upload-form').addEventListener('submit', async event => {
         status(`Загружаем: ${item.title}`);
         const intent = await request('/api/v2/uploads', { method: 'POST', headers: { 'Idempotency-Key': item.key }, body: { title: item.title, artistDisplay: state.artist, contentType: item.contentType, sizeBytes: item.file.size } });
         item.uploadId = intent.uploadId; item.trackId = intent.trackId;
-        const uploaded = await fetchWithRateRetry(`/api/v2/uploads/${encodeURIComponent(item.uploadId)}/content`, { method: 'PUT', headers: { 'Content-Type': item.contentType, authorization: `Bearer ${accessToken}` }, body: item.file, credentials: 'omit', cache: 'no-store' });
+        const uploaded = await fetchWithRateRetry(`/api/v2/uploads/${encodeURIComponent(item.uploadId)}/content`, { method: 'PUT', headers: { 'Content-Type': item.contentType, authorization: `Bearer ${accessToken}` }, body: item.file, credentials: 'omit', cache: 'no-store', redirect: 'error' });
         if (!uploaded.ok) throw new Error('Не удалось передать файл. Повторите попытку.');
         item.uploaded = true; updateProgress(state);
       }
