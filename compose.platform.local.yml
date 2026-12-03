@@ -19,6 +19,8 @@ x-platform-environment: &platform-environment
   PLATFORM_PAGES_CORS: ${PLATFORM_PAGES_CORS:-0}
   PLATFORM_UPLOADS_ENABLED: "0"
   PLATFORM_UPLOAD_MAX_BYTES: "209715200"
+  # Logical budget for accounted originals and covers, not a disk quota.
+  PLATFORM_GLOBAL_UPLOAD_BUDGET_BYTES: ${PLATFORM_GLOBAL_UPLOAD_BUDGET_BYTES:-10737418240}
   NODE_ENV: production
 
 services:
@@ -74,6 +76,9 @@ services:
     restart: unless-stopped
 
   api:
+    mem_limit: 768m
+    cpus: 2
+    pids_limit: 128
     image: vision-platform-local:dev
     build:
       context: .
@@ -124,6 +129,9 @@ services:
     restart: unless-stopped
 
   worker:
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 128
     image: vision-platform-local:dev
     command: ["node", "services/api/src/platform/worker-start.js"]
     environment:

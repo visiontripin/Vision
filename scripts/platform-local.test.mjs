@@ -167,3 +167,13 @@ test('tunnel diagnostics distinguish process, route and HTTPS and keep approval 
   assert.match(manager, /Никому не отправляйте ссылку или коды/);
   assert.doesNotMatch(manager, /Write\(line\)|Audit\(approvalUrl\)/);
 });
+
+
+test('public creators have a bounded logical budget and decoder container resources', () => {
+  assert.equal(compose.services.api.environment.PLATFORM_GLOBAL_UPLOAD_BUDGET_BYTES, '${PLATFORM_GLOBAL_UPLOAD_BUDGET_BYTES:-10737418240}');
+  assert.equal(compose.services.api.mem_limit, '768m');
+  assert.equal(compose.services.worker.mem_limit, '2g');
+  assert.equal(compose.services.api.pids_limit, 128);
+  assert.equal(compose.services.worker.pids_limit, 128);
+  assert.equal(compose.services.worker.tmpfs[0], '/tmp:size=1g,mode=1777');
+});

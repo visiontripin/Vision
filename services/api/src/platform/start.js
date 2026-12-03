@@ -5,6 +5,7 @@ import { requirePlatformAuthSecret } from './auth-crypto.js';
 import { getPlatformServerConfig } from './config.js';
 import { createPlatformStorage } from './storage.js';
 import { createPlatformRateLimiter } from './rate-limit.js';
+import { DEFAULT_UPLOAD_BUDGET } from './upload-budget.js';
 import { assertPlatformSchemaCurrent } from './migrations.js';
 
 let pool;
@@ -29,7 +30,7 @@ try {
   }
   if (effectiveUploads && !storage) throw new Error('Uploads cannot be enabled without configured private S3 storage.');
   server = createPlatformServer({
-    pool, secret, registrationEnabled: registrationEnabled || publicCreators, publicCreators, uploadsEnabled: effectiveUploads, albumDraftsEnabled: localFamily, familyUiEnabled: localFamily, familyInvitationsEnabled: localFamily, pagesCorsEnabled: localFamily && process.env.PLATFORM_PAGES_CORS === '1', maxUploadBytes, storage, rateLimiter,
+    pool, secret, registrationEnabled: registrationEnabled || publicCreators, publicCreators, uploadsEnabled: effectiveUploads, albumDraftsEnabled: localFamily, familyUiEnabled: localFamily, familyInvitationsEnabled: localFamily, pagesCorsEnabled: localFamily && process.env.PLATFORM_PAGES_CORS === '1', maxUploadBytes, globalUploadBudgetBytes: Number(process.env.PLATFORM_GLOBAL_UPLOAD_BUDGET_BYTES || DEFAULT_UPLOAD_BUDGET), storage, rateLimiter,
     metricsToken: process.env.PLATFORM_METRICS_TOKEN || undefined,
   });
   server.listen(port, host, () => {

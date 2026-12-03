@@ -1,5 +1,6 @@
 // @ts-check
 import { createServer } from 'node:http';
+import { DEFAULT_UPLOAD_BUDGET } from './upload-budget.js';
 import { pipeline } from 'node:stream/promises';
 import { issueFamilyStreamTicket, verifyFamilyStreamTicket } from './family-stream-ticket.js';
 import { readFile } from 'node:fs/promises';
@@ -222,7 +223,7 @@ function bearerToken(req) {
  * legacy SQLite HTTP server until a reviewed cutover is approved.
  * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean, familyInvitationsEnabled?: boolean, pagesCorsEnabled?: boolean, publicCreators?: boolean,
  *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, familyUiEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
- *   rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
+ *   globalUploadBudgetBytes?: number, rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
  *   metricsToken?: string, ttsProvider?: import('./voice.js').TtsProvider}} options
  */
 export function createPlatformServer({
@@ -236,11 +237,13 @@ export function createPlatformServer({
   albumDraftsEnabled = false,
   familyUiEnabled = false,
   maxUploadBytes = 200 * 1024 * 1024,
+  globalUploadBudgetBytes = DEFAULT_UPLOAD_BUDGET,
   storage,
   rateLimiter,
   metricsToken,
   ttsProvider = new UnconfiguredTtsProvider(),
 }) {
+  if (!Number.isSafeInteger(globalUploadBudgetBytes) || globalUploadBudgetBytes < 1) throw new Error('Invalid global upload budget.');
   const signingKey = requirePlatformAuthSecret(secret);
   if (!rateLimiter || typeof rateLimiter.consume !== 'function') {
     throw new Error('A platform rate limiter is required before the API can start.');
@@ -272,7 +275,7 @@ export function createPlatformServer({
       }));
     });
     void handleRequest(req, res, {
-      pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, publicCreators, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+      pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, publicCreators, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, globalUploadBudgetBytes, storage,
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
@@ -283,7 +286,7 @@ export function createPlatformServer({
 
 async function handleRequest(req, res, context) {
   const {
-    pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, publicCreators, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+    pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, publicCreators, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, globalUploadBudgetBytes, storage,
     rateLimiter, metricsToken, metrics, ttsProvider, requestId,
   } = context;
   const method = String(req.method || 'GET').toUpperCase();
@@ -540,7 +543,7 @@ async function handleRequest(req, res, context) {
         if (!owned.rows.length) throw new PlatformAuthError('not_found', 404, 'Album or cover not found.');
         const contentType = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
         const bytes = await readCoverBytes(req);
-        sendJson(res, 200, await putPrivateAlbumCover(pool, actor, albumCoverMatch[1], bytes, contentType));
+        sendJson(res, 200, await putPrivateAlbumCover(pool, actor, albumCoverMatch[1], bytes, contentType, { globalBudgetBytes: publicCreators ? globalUploadBudgetBytes : undefined }));
       } else {
         const bytes = albumCoverMatch
           ? await getPrivateAlbumCover(pool, actor, albumCoverMatch[1])
@@ -682,7 +685,7 @@ async function handleRequest(req, res, context) {
       assertAllowedFields(body, ['title', 'artistDisplay', 'contentType', 'sizeBytes']);
       const idempotencyKey = req.headers['idempotency-key'];
       sendJson(res, 201, await createUploadIntent(pool, actor, body, {
-        storage, maxUploadBytes, idempotencyKey,
+        storage, maxUploadBytes, idempotencyKey, globalBudgetBytes: publicCreators ? globalUploadBudgetBytes : undefined,
       }));
       return;
     }

@@ -117,6 +117,17 @@ describe('private upload intents and quota enforcement', () => {
     assert.equal(Number(quota.rows[0].uploads_this_month), 1);
   });
 
+  test('logical server budget limits total reservations and permits idempotent retries', async () => {
+    const artist = await seedActor('artist', { storageLimit: 1000, monthlyLimit: 10 });
+    const total = Number((await pool.query('SELECT COALESCE(SUM(storage_used_bytes + storage_reserved_bytes),0) AS n FROM user_quotas')).rows[0].n);
+    const first = await makeIntent(artist, { globalBudgetBytes: total + 64, idempotencyKey: 'budget-key' });
+    const replay = await makeIntent(artist, { globalBudgetBytes: total + 64, idempotencyKey: 'budget-key' });
+    assert.equal(replay.uploadId, first.uploadId);
+    await assert.rejects(makeIntent(artist, { globalBudgetBytes: total + 64, idempotencyKey: 'budget-other' }), e => e.code === 'global_storage_limit' && e.status === 507);
+    const row = (await pool.query('SELECT storage_reserved_bytes FROM user_quotas WHERE user_id=$1', [artist.id])).rows[0];
+    assert.equal(Number(row.storage_reserved_bytes), 64);
+  });
+
   test('completion verifies bytes, moves to immutable private storage and enqueues exactly once', async () => {
     const artist = await seedActor('artist', { storageLimit: 1_000, monthlyLimit: 5 });
     const intent = await makeIntent(artist, { idempotencyKey: 'complete-once' });

@@ -21,6 +21,15 @@ test('cover decoder rejects malformed, incorrect type and unreasonable dimension
   await assert.rejects(normalizeAlbumCover(Buffer.alloc(8 * 1024 * 1024 + 1), 'image/png'), e => e.code === 'invalid_cover');
 });
 
+
+test('cover decoding has a bounded concurrency limit and recovers after completion', async () => {
+  const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#123456' } }).png().toBuffer();
+  const outcomes = await Promise.allSettled([normalizeAlbumCover(png, 'image/png'), normalizeAlbumCover(png, 'image/png'), normalizeAlbumCover(png, 'image/png')]);
+  assert.equal(outcomes.filter(r => r.status === 'fulfilled').length, 2);
+  assert.equal(outcomes.filter(r => r.status === 'rejected' && r.reason.code === 'cover_decoder_busy').length, 1);
+  assert.ok((await normalizeAlbumCover(png, 'image/png')).length > 0);
+});
+
 test('cover storage is owner-only, enforces quota, checks named-account album eligibility, and accounts deletion', async () => {
   const db = new PGlite({ extensions: { vector } }); await db.waitReady;
   const query = async (sql, values) => values?.length ? db.query(sql, values) : (await db.exec(sql)).at(-1) ?? { rows: [] };
@@ -36,11 +45,12 @@ test('cover storage is owner-only, enforces quota, checks named-account album el
     await assert.rejects(putPrivateAlbumCover(pool, owner, draft.id, image, 'image/png'), e => e.code === 'storage_quota_exceeded');
     assert.equal((await pool.query('SELECT storage_used_bytes FROM user_quotas WHERE user_id=$1', [owner.id])).rows[0].storage_used_bytes, 0);
     await pool.query('UPDATE user_quotas SET storage_limit_bytes=1000000 WHERE user_id=$1', [owner.id]);
-    const result = await putPrivateAlbumCover(pool, owner, draft.id, image, 'image/png');
+    await assert.rejects(putPrivateAlbumCover(pool, owner, draft.id, image, 'image/png', { globalBudgetBytes: 1 }), e => e.code === 'global_storage_limit');
+    const result = await putPrivateAlbumCover(pool, owner, draft.id, image, 'image/png', { globalBudgetBytes: 1000000 });
     const first = await getPrivateAlbumCover(pool, owner, draft.id);
     assert.equal(first.length, result.sizeBytes);
     assert.equal(Number((await pool.query('SELECT storage_used_bytes FROM user_quotas WHERE user_id=$1', [owner.id])).rows[0].storage_used_bytes), first.length);
-    await putPrivateAlbumCover(pool, owner, draft.id, image, 'image/png');
+    await putPrivateAlbumCover(pool, owner, draft.id, image, 'image/png', { globalBudgetBytes: first.length });
     assert.equal(Number((await pool.query('SELECT storage_used_bytes FROM user_quotas WHERE user_id=$1', [owner.id])).rows[0].storage_used_bytes), first.length, 'replacement must not double charge');
     await assert.rejects(getPrivateAlbumCover(pool, other, draft.id), e => e.code === 'not_found');
     await grantAlbumAccountAccess(pool, owner, draft.id, { recipientId: listener.id, rightsConfirmed: true, durationDays: 7 });
