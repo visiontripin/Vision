@@ -411,7 +411,7 @@ export function UploadModal({
                 </button>
               )}
             </div>
-            <span style={{ fontSize: '0.78rem', color: 'var(--muted, #9aa3b2)' }}>
+            <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
               Подсказка: выберите обложку (JPG, PNG, WebP) — она отобразится в плеере и на весь экран при воспроизведении.
             </span>
           </div>
