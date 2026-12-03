@@ -23,6 +23,7 @@ npm run test:all && npm run typecheck:api && npm run check:api-types && npm run 
 - Не переносить в документы номера CI-прогонов, ID артефактов, счётчики тестов и проценты готовности. Доказательства — в GitHub Actions и `CHANGELOG.md`.
 - Новый документ — строка в `docs/INDEX.md`. История и отменённые планы — `docs/archive/`.
 - Гейты и приёмку за владельца не отмечать.
+- Дизайн-программа — [`docs/design-program/`](docs/design-program/): ТЗ, аудит, этапы A–G (ADR-0025).
 
 ## Границы
 

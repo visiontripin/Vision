@@ -20,6 +20,10 @@
 - [`adr/`](adr/) — архитектурные решения; индекс и шаблон — [`adr/README.md`](adr/README.md).
 - [`design/`](design/) — целевой дизайн v2 (не текущий код); оглавление — [`design/README.md`](design/README.md).
 
+## Дизайн-программа
+
+- [`design-program/`](design-program/) — ТЗ владельца, аудит этапа A и этапы A–G для `apps/web`; решение — [ADR-0025](adr/0025-vision-hybrid-design-program.md).
+
 ## Локальный сервер и эксплуатация
 
 - [`LOCAL-SERVER.md`](LOCAL-SERVER.md) — Windows-контур v2: технический, семейный и открытый режимы, флаги, лимиты, что проверено.
