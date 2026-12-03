@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(path.join(ROOT, 'apps/web/src/styles.css'), 'utf8');
 const ui = readFileSync(path.join(ROOT, 'apps/web/src/ui.tsx'), 'utf8');
+const main = readFileSync(path.join(ROOT, 'apps/web/src/main.tsx'), 'utf8');
+const pkg = JSON.parse(readFileSync(path.join(ROOT, 'apps/web/package.json'), 'utf8'));
 
 const PALETTE = {
   '--vision-bg': '#09090c',
@@ -45,4 +47,22 @@ test('токены шрифтов, отступов и движения объя
     assert.match(css, new RegExp(`${name}:`), `${name} не объявлен`);
   }
   assert.match(css, /font-family:\s*var\(--font-ui\)/);
+});
+
+test('шрифты подключены локально, без внешних запросов', () => {
+  for (const dep of ['@fontsource-variable/manrope', '@fontsource-variable/dm-sans', '@fontsource/dm-mono']) {
+    assert.ok(pkg.dependencies[dep], `${dep} не в зависимостях apps/web`);
+  }
+  for (const cssFile of ['@fontsource-variable/manrope/wght.css', '@fontsource-variable/dm-sans/wght.css', '@fontsource/dm-mono/400.css', '@fontsource/dm-mono/500.css']) {
+    assert.ok(main.includes(cssFile), `${cssFile} не импортирован в main.tsx`);
+  }
+  assert.doesNotMatch(main + css, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  // У DM Sans и DM Mono нет кириллицы: в стеке интерфейса после них стоит Manrope
+  assert.match(css, /--font-ui:\s*'DM Sans Variable',\s*'Manrope Variable'/);
+});
+
+test('шкала размеров объявлена', () => {
+  for (const name of ['--text-display', '--text-h1', '--text-h2', '--text-h3', '--text-body', '--text-meta', '--text-micro']) {
+    assert.match(css, new RegExp(`${name}:`), `${name} не объявлен`);
+  }
 });

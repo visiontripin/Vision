@@ -12,7 +12,7 @@
 | Этап | Что делает | Статус |
 |---|---|---|
 | A — Audit | Карта маршрутов, компонентов, данных; план | сделан |
-| B — Foundations | Токены, типографика, базовые компоненты и состояния | B1 — токены; B2 — типографика; B3 — компоненты |
+| B — Foundations | Токены, типографика, базовые компоненты и состояния | B1 и B2 сделаны; B3 — компоненты |
 | C — App Shell | Навигация, поиск, постоянный плеер, адаптив | не начат |
 | D — Listener | Discover, My Wave, Library, Liked, Playlists, Playlist Detail, Search | не начат |
 | E — Creator | Artist Profile, Upload / Studio, Dashboard / Stats, Shares | не начат |
