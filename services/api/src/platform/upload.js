@@ -4,6 +4,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { PlatformAuthError } from './auth-crypto.js';
 import { requireOwnerOrAdmin, requireRole } from './identity.js';
+import { reserveLogicalBudget } from './upload-budget.js';
 
 const AUDIO_TYPES = new Set([
   'audio/aac', 'audio/flac', 'audio/mp4', 'audio/mpeg', 'audio/ogg',
@@ -83,12 +84,13 @@ function uploadResponse({ intent, uploadUrl }) {
  * @param {{id: string, role: string}} actor
  * @param {Record<string, unknown>} input
  * @param {{storage?: ReturnType<typeof import('./storage.js').createS3Storage>, maxUploadBytes?: number,
- *   idempotencyKey?: string|string[], nowMs?: number}} [options]
+ *   idempotencyKey?: string|string[], nowMs?: number, globalBudgetBytes?: number}} [options]
  */
 export async function createUploadIntent(pool, actor, input, {
   storage,
   maxUploadBytes = Number(process.env.PLATFORM_UPLOAD_MAX_BYTES || 200 * 1024 * 1024),
   idempotencyKey,
+  globalBudgetBytes,
   nowMs = Date.now(),
 } = {}) {
   requireRole(actor, ['artist', 'admin']);
@@ -124,6 +126,7 @@ export async function createUploadIntent(pool, actor, input, {
       }
     }
 
+    await reserveLogicalBudget(client, globalBudgetBytes, normalized.sizeBytes);
     const quotaResult = await client.query(`
       SELECT storage_limit_bytes, storage_used_bytes, storage_reserved_bytes,
         monthly_upload_limit, uploads_this_month, quota_month

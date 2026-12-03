@@ -5,10 +5,13 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PlatformAuthError } from './auth-crypto.js';
 import { inspectAlbumCover } from './album-cover.js';
+import { reserveLogicalBudget } from './upload-budget.js';
 import { SHARED_ALBUM_QUERY } from './album-account-access.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_OUTPUT = 2 * 1024 * 1024;
+const MAX_CONCURRENT_COVER_DECODERS = 2;
+let activeCoverDecoders = 0;
 const missing = () => new PlatformAuthError('not_found', 404, 'Album or cover not found.');
 const invalid = () => new PlatformAuthError('invalid_cover', 400, 'Cover image is invalid or unsupported.');
 /** @param {{id: string}|null} actor @param {unknown} id */
@@ -20,7 +23,9 @@ function validate(actor, id) {
 /** @param {Uint8Array} bytes @param {unknown} contentType */
 export async function normalizeAlbumCover(bytes, contentType) {
   inspectAlbumCover(bytes, contentType);
-  return new Promise((resolve, reject) => {
+  if (activeCoverDecoders >= MAX_CONCURRENT_COVER_DECODERS) throw new PlatformAuthError('cover_decoder_busy', 503, 'Cover decoder is busy. Try again.');
+  activeCoverDecoders++;
+  try { return await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--max-old-space-size=128', fileURLToPath(new URL('./cover-decode-child.mjs', import.meta.url))], {
       shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH || '' },
     });
@@ -45,16 +50,16 @@ export async function normalizeAlbumCover(bytes, contentType) {
     });
     child.once('close', code => finish(code === 0 && size > 0 ? null : invalid()));
     child.stdin.end(Buffer.from(bytes));
-  });
+  }); } finally { activeCoverDecoders--; }
 }
 
 /**
  * Owner-only private cover; a transaction and database trigger account for
  * replacement/deletion in the same quota as audio. No original is stored.
  * @param {import('pg').Pool} pool @param {{id: string}|null} actor @param {unknown} albumId
- * @param {Uint8Array} input @param {unknown} contentType
+ * @param {Uint8Array} input @param {unknown} contentType @param {{globalBudgetBytes?:number}} [options]
  */
-export async function putPrivateAlbumCover(pool, actor, albumId, input, contentType) {
+export async function putPrivateAlbumCover(pool, actor, albumId, input, contentType, { globalBudgetBytes } = {}) {
   validate(actor, albumId);
   const owned = await pool.query('SELECT id FROM album_drafts WHERE id=$1 AND owner_id=$2', [albumId, actor.id]);
   if (!owned.rows.length) throw missing();
@@ -63,8 +68,12 @@ export async function putPrivateAlbumCover(pool, actor, albumId, input, contentT
   let inTransaction = false;
   try {
     await client.query('BEGIN'); inTransaction = true;
+    // Reserve before taking per-album/quota locks; all growth uses the same order.
+    await reserveLogicalBudget(client, globalBudgetBytes, 0);
     const locked = await client.query('SELECT id FROM album_drafts WHERE id=$1 AND owner_id=$2 FOR UPDATE', [albumId, actor.id]);
     if (!locked.rows.length) throw missing();
+    const old = await client.query('SELECT octet_length(content)::int AS size FROM album_draft_covers WHERE album_id=$1 AND owner_id=$2', [albumId, actor.id]);
+    await reserveLogicalBudget(client, globalBudgetBytes, Math.max(0, output.length - (old.rows[0]?.size || 0)));
     const updated = await client.query('UPDATE album_draft_covers SET content=$3, updated_at=now() WHERE album_id=$1 AND owner_id=$2 RETURNING album_id', [albumId, actor.id, output]);
     if (!updated.rows.length) await client.query('INSERT INTO album_draft_covers (album_id, owner_id, content) VALUES ($1,$2,$3)', [albumId, actor.id, output]);
     await client.query('COMMIT'); inTransaction = false;

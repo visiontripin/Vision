@@ -10,6 +10,7 @@ import { runPlatformMigrations } from '../src/platform/migrations.js';
 import { registerWithPassword, getCurrentUser, rotateRefreshToken } from '../src/platform/identity.js';
 import { createPlaybackSession, ingestPlayEvents, revokePlaybackSession } from '../src/platform/events.js';
 import { createPlatformServer } from '../src/platform/server.js';
+import { createUploadIntent } from '../src/platform/upload.js';
 import { createInMemoryRateLimiter } from '../src/platform/rate-limit.js';
 
 const DATABASE_URL = process.env.PLATFORM_DATABASE_URL;
@@ -110,6 +111,16 @@ test('platform stack works on PostgreSQL 16 with pgvector', {
       rotateRefreshToken(pool, registered.refreshToken, { secret: AUTH_SECRET }),
       (error) => error?.code === 'refresh_reuse',
     );
+
+    // Distinct accounts race for one remaining logical upload slot. PostgreSQL
+    // transaction locks must allow exactly one reservation, not both.
+    const budgetUsers = (await pool.query("INSERT INTO users (display_name, primary_role) VALUES ('Budget A','artist'), ('Budget B','artist') RETURNING id")).rows;
+    for (const actor of budgetUsers) await pool.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1, 1000, 10)', [actor.id]);
+    const fakeStorage = { bucket: 'test', makeQuarantineKey: ({ ownerId, trackId, intentId }) => `${ownerId}/${trackId}/${intentId}`, createUploadUrl: async () => ({ url: 'http://fixture.invalid', method: 'PUT', headers: {} }) };
+    const outcomes = await Promise.allSettled(budgetUsers.map(actor => createUploadIntent(pool, { id: actor.id, role: 'artist' }, { title: 'test', artistDisplay: 'test', contentType: 'audio/mpeg', sizeBytes: 64 }, { storage: fakeStorage, globalBudgetBytes: 64 })));
+    assert.equal(outcomes.filter(item => item.status === 'fulfilled').length, 1);
+    assert.equal(outcomes.filter(item => item.status === 'rejected' && item.reason.code === 'global_storage_limit').length, 1);
+    assert.equal(Number((await pool.query('SELECT SUM(storage_reserved_bytes) AS n FROM user_quotas')).rows[0].n), 64);
 
     const track = await pool.query(`
       INSERT INTO tracks (owner_id, title, artist_display, duration_ms, rights_confirmed_at, rights_offer_version)

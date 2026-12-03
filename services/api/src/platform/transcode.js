@@ -68,13 +68,13 @@ export async function transcodeAudioFile(inputPath, {
     // particular, never interpret a user upload as HLS, concat or another
     // playlist that could refer to local files. This is not a decoder sandbox.
     const common = ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
-      '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mp3,wav,ogg,flac,mov,matroska,webm,aac', '-i', inputPath,
+      '-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mp3,wav,ogg,flac,mov,matroska,webm,aac', '-threads', '2', '-i', inputPath,
       '-map', '0:a:0', '-vn', '-map_metadata', '-1', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11'];
     await runFfmpeg(ffmpegPath, [
-      ...common, '-c:a', 'libopus', '-b:a', '96k', '-application', 'audio', '-f', 'ogg', opusPath,
+      ...common, '-threads', '2', '-c:a', 'libopus', '-b:a', '96k', '-application', 'audio', '-f', 'ogg', opusPath,
     ], timeoutMs);
     await runFfmpeg(ffmpegPath, [
-      ...common, '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'ipod', aacPath,
+      ...common, '-threads', '2', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-f', 'ipod', aacPath,
     ], timeoutMs);
     const [opus, aac] = await Promise.all([stat(opusPath), stat(aacPath)]);
     if (!opus.isFile() || !aac.isFile() || opus.size < 1 || aac.size < 1) {

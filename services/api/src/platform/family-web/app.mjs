@@ -49,7 +49,7 @@ async function request(path, { method = 'GET', body, authenticated = true, heade
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
-    const error = new Error(response.status === 401 ? 'Войдите снова: сессия завершилась.' : response.status === 404 ? 'Альбом недоступен: проверьте приглашение или попробуйте позже.' : response.status === 429 ? 'Слишком много запросов. Подождите и повторите.' : 'Не удалось выполнить запрос. Попробуйте позже.');
+    const error = new Error(response.status === 401 ? 'Войдите снова: сессия завершилась.' : response.status === 404 ? 'Альбом недоступен: проверьте приглашение или попробуйте позже.' : response.status === 429 ? 'Слишком много запросов. Подождите и повторите.' : response.status === 507 ? 'Лимит загрузок сервера заполнен. Обратитесь к администратору.' : 'Не удалось выполнить запрос. Попробуйте позже.');
     error.status = response.status;
     throw error;
   }
@@ -371,7 +371,7 @@ $('upload-form').addEventListener('submit', async event => {
     if (!state.coverComplete) {
       status('Сохраняем обложку…');
       const coverResponse = await fetch(apiUrl(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/cover`), { method: 'PUT', headers: { authorization: `Bearer ${accessToken}`, 'content-type': state.coverType }, body: state.cover, credentials: 'omit', cache: 'no-store', redirect: 'error' });
-      if (!coverResponse.ok) throw new Error(coverResponse.status === 413 ? 'Обложка превышает доступную квоту или размер.' : 'Не удалось сохранить обложку. Проверьте файл и повторите.');
+      if (!coverResponse.ok) throw new Error(coverResponse.status === 507 ? 'Лимит загрузок сервера заполнен. Обратитесь к администратору.' : coverResponse.status === 413 ? 'Обложка превышает доступную квоту или размер.' : coverResponse.status === 503 ? 'Сервер занят обработкой обложек. Повторите попытку.' : 'Не удалось сохранить обложку. Проверьте файл и повторите.');
       state.coverComplete = true;
     }
     if (!state.privateAlbum && !state.audienceComplete) {
