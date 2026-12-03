@@ -8,17 +8,21 @@ import { hasOpenDialog, isEditableTarget, isSearchCommand } from './keyboard';
 import { Login } from './Login';
 import {
   ExternalPage,
-  LibraryPage,
-  LikedPage,
   CrashesPage,
   DashboardPage,
   PersonalPage,
-  PlaylistPage,
-  SmartPlaylistPage,
-  PlaylistsPage,
   SharesPage,
   StatsPage,
 } from './pages';
+import { ArtistPage } from './listener/ArtistPage';
+import { DiscoverPage } from './listener/DiscoverPage';
+import { LibraryPage } from './listener/LibraryPage';
+import { LikedPage } from './listener/LikedPage';
+import { PlaylistPage, SmartPlaylistPage } from './listener/PlaylistPage';
+import { PlaylistsPage } from './listener/PlaylistsPage';
+import { SearchPage } from './listener/SearchPage';
+import { WavePage } from './listener/WavePage';
+import { decodeRouteName } from './listener/music';
 import { ShareTargetPage } from './components/ShareTargetPage';
 import { UpdateBanner } from './components/UpdateBanner';
 import { offlineBannerText } from './library-cache';
@@ -27,6 +31,7 @@ import { syncReplicas } from './seeds';
 import { AuthProvider, useAuth } from './state/auth';
 import { LibraryProvider, useLibrary } from './state/library';
 import { PlayerProvider, usePlayer } from './state/player';
+import { WaveProvider } from './state/wave';
 import { Icon } from './ui';
 import { ToastProvider } from './ui';
 
@@ -59,34 +64,41 @@ function Root() {
   return (
     <LibraryProvider>
       <PlayerProvider>
-        <DesktopBridge />
-        <Shell />
+        <WaveProvider>
+          <DesktopBridge />
+          <Shell />
+        </WaveProvider>
       </PlayerProvider>
     </LibraryProvider>
   );
 }
 
+/**
+ * Хэш-роутер: `#/library?genre=Ambient`. `route` — путь без параметров (по нему
+ * определяется активный раздел), `query` — параметры адреса.
+ */
 function useRoute() {
   const read = () => {
     const raw = window.location.hash.replace(/^#/, '');
-    return raw || '/';
+    const [path, search = ''] = raw.split('?');
+    return { route: path || '/', query: new URLSearchParams(search) };
   };
-  const [route, setRoute] = useState(read);
+  const [state, setState] = useState(read);
 
   useEffect(() => {
     const onHash = () => {
-      setRoute(read());
+      setState(read());
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  return route;
+  return state;
 }
 
 function Shell() {
-  const route = useRoute();
+  const { route, query } = useRoute();
   const { error, offline, reload, tracks } = useLibrary();
   const replicasSynced = useRef(false);
 
@@ -109,6 +121,11 @@ function Shell() {
   useEffect(() => {
     if (player.current) setDrawerHint(false);
   }, [player.current]);
+
+  /* Поиск глобальный: ушли со страницы результатов — запрос в шапке не нужен. */
+  useEffect(() => {
+    if (route !== '/search') setSearch('');
+  }, [route]);
 
   /* Команда поиска: `/` или Ctrl/⌘+K переводят фокус в поле из любого места. */
   useEffect(() => {
@@ -154,6 +171,8 @@ function Shell() {
   const smartMatch = /^\/smart\/([a-f0-9]{32})$/.exec(route);
   // F5: ссылка `#/track/<id>/90` приходит из чата — открываем трек, а не главную
   const trackLinkMatch = /^\/track\/([a-f0-9]{32})(?:\/(\d+))?$/.exec(route);
+  // этап D: страница артиста собирается по имени из метаданных треков
+  const artistMatch = /^\/artist\/(.+)$/.exec(route);
 
   /**
    * F5: переход по ссылке на трек. Включаем воспроизведение ровно один раз на
@@ -173,8 +192,16 @@ function Shell() {
   }, [trackLinkMatch, tracks, player]);
 
   const content = (() => {
-    if (playlistMatch) return <PlaylistPage key={playlistMatch[1]} id={playlistMatch[1]} search={search} />;
-    if (smartMatch) return <SmartPlaylistPage key={smartMatch[1]} id={smartMatch[1]} search={search} />;
+    if (playlistMatch) return <PlaylistPage key={playlistMatch[1]} id={playlistMatch[1]} />;
+    if (smartMatch) return <SmartPlaylistPage key={smartMatch[1]} id={smartMatch[1]} />;
+    if (artistMatch) return <ArtistPage key={artistMatch[1]} name={decodeRouteName(artistMatch[1])} />;
+    // ссылка на трек: играет трек, а под ним — библиотека, где его можно найти глазами
+    if (trackLinkMatch) return <LibraryPage onUpload={openUpload} />;
+    if (route === '/library') {
+      return <LibraryPage onUpload={openUpload} genre={query.get('genre')} tab={query.get('tab')} />;
+    }
+    if (route === '/wave') return <WavePage mood={query.get('mood')} onUpload={openUpload} />;
+    if (route === '/search') return <SearchPage query={search} onQuery={setSearch} />;
     if (route === '/for-you') return <PersonalPage />;
     if (route === '/liked') return <LikedPage />;
     if (route === '/playlists') return <PlaylistsPage />;
@@ -186,7 +213,7 @@ function Shell() {
     }
     if (route === '/external') return <ExternalPage />;
     if (route === '/share') return <ShareTargetPage />;
-    return <LibraryPage search={search} onUpload={openUpload} />;
+    return <DiscoverPage onUpload={openUpload} />;
   })();
 
   return (
@@ -221,9 +248,8 @@ function Shell() {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                if (route !== '/' && route !== '/liked' && !playlistMatch) {
-                  window.location.hash = '#/';
-                }
+                // глобальный поиск: печатать можно где угодно, результаты — на одной странице
+                if (route !== '/search') window.location.hash = '#/search';
               }}
               onKeyDown={(event) => {
                 if (event.key !== 'Escape' || hasOpenDialog()) return;

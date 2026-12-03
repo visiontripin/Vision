@@ -14,7 +14,7 @@
 | A — Audit | Карта маршрутов, компонентов, данных; план | сделан |
 | B — Foundations | Токены, типографика, базовые компоненты и состояния | B1, B2 и B3 сделаны |
 | C — App Shell | Навигация, поиск, постоянный плеер, адаптив | сделан |
-| D — Listener | Discover, My Wave, Library, Liked, Playlists, Playlist Detail, Search | не начат |
+| D — Listener | Discover, My Wave, Library, Liked, Playlists, Playlist Detail, Search | сделан |
 | E — Creator | Artist Profile, Upload / Studio, Dashboard / Stats, Shares | не начат |
 | F — Supporting | Queue, Now Playing, Settings, Auth, системные состояния | не начат |
 | G — Quality | Доступность, motion, производительность, регрессии | не начат |

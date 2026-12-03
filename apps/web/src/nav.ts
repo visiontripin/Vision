@@ -7,6 +7,9 @@ import type { IconName } from './ui';
  * в мобильной полосе, «Для вас» и «Дашборд» — только в сайдбаре. Теперь источник
  * один: сайдбар показывает группы, планшет — чипы, телефон — нижнюю панель и
  * лист «Ещё».
+ *
+ * Этап D: главная — «Обзор» (`#/`), библиотека переехала на `#/library`, у
+ * «Моей волны» свой адрес. «Для вас» остаётся серверной подборкой по истории.
  */
 
 export type NavItem = {
@@ -23,10 +26,12 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Музыка',
     items: [
-      { href: '#/', label: 'Библиотека', icon: 'home' },
-      { href: '#/for-you', label: 'Для вас', icon: 'sparkle' },
+      { href: '#/', label: 'Обзор', icon: 'compass' },
+      { href: '#/wave', label: 'Моя волна', short: 'Волна', icon: 'wave' },
+      { href: '#/library', label: 'Библиотека', icon: 'music' },
       { href: '#/liked', label: 'Лайкнутое', short: 'Лайки', icon: 'heart' },
       { href: '#/playlists', label: 'Плейлисты', icon: 'disc' },
+      { href: '#/for-you', label: 'Для вас', icon: 'sparkle' },
     ],
   },
   {
@@ -42,7 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 /** Нижняя панель телефона: четыре главных раздела; остальные — в листе «Ещё». */
-export const MOBILE_PRIMARY = ['#/', '#/for-you', '#/liked', '#/playlists'];
+export const MOBILE_PRIMARY = ['#/', '#/library', '#/liked', '#/playlists'];
 
 export function isRouteActive(href: string, route: string): boolean {
   const path = href.slice(1);

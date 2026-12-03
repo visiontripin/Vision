@@ -122,7 +122,7 @@ export function ShareTargetPage() {
         <div className="card" style={{ display: 'grid', gap: 8 }}>
           <strong>«{done}» в библиотеке</strong>
           <div className="row" style={{ gap: 8 }}>
-            <a className="btn btn--small" href="#/">Открыть библиотеку</a>
+            <a className="btn btn--small" href="#/library">Открыть библиотеку</a>
             <button type="button" className="btn btn--small btn--ghost" onClick={() => setDone(null)}>
               Поделиться ещё
             </button>
@@ -193,7 +193,7 @@ export function ShareTargetPage() {
               <Icon name="upload" size={16} />
               {busy ? `Загружаю… ${progress}%` : 'Добавить в библиотеку'}
             </button>
-            <a className="btn btn--small btn--ghost" href="#/">В библиотеку</a>
+            <a className="btn btn--small btn--ghost" href="#/library">В библиотеку</a>
           </div>
 
           {busy && <progress value={progress} max={100} style={{ width: '100%' }} />}
