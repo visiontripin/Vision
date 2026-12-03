@@ -1,29 +1,17 @@
 import { formatBytes } from '@vision/shared';
 import { IS_LOCAL_MODE } from '../api';
+import { isRouteActive, NAV_GROUPS } from '../nav';
 import { useAuth } from '../state/auth';
 import { useLibrary } from '../state/library';
 import { Icon } from '../ui';
 
-const NAV = [
-  { href: '#/', label: 'Библиотека', icon: 'home' },
-  { href: '#/for-you', label: 'Для вас', icon: 'sparkle' },
-  { href: '#/liked', label: 'Лайкнутое', icon: 'heart' },
-  { href: '#/playlists', label: 'Плейлисты', icon: 'disc' },
-  { href: '#/dashboard', label: 'Дашборд', icon: 'chart' },
-  { href: '#/stats', label: 'Статистика', icon: 'stats' },
-  { href: '#/shares', label: 'Ссылки', icon: 'share' },
-  { href: '#/external', label: 'Из SoundCloud', icon: 'external' },
-];
-
+/**
+ * Сайдбар (этап C, ADR-0025): 236 px, разделы сгруппированы, активная ссылка
+ * помечена `aria-current`. Набор разделов общий с мобильной навигацией (`nav.ts`).
+ */
 export function Sidebar({ route, onUpload }: { route: string; onUpload: () => void }) {
   const { playlists, stats } = useLibrary();
   const { logout } = useAuth();
-
-  const isActive = (href: string) => {
-    const path = href.slice(1);
-    if (path === '/') return route === '/' || route === '';
-    return route === path || route.startsWith(`${path}/`);
-  };
 
   return (
     <aside className="sidebar">
@@ -43,12 +31,32 @@ export function Sidebar({ route, onUpload }: { route: string; onUpload: () => vo
       </button>
 
       <nav className="nav" aria-label="Разделы">
-        {NAV.map(( item ) => (
-          <a key={item.href} href={item.href} className={`nav__link${isActive(item.href) ? ' is-active' : ''}`}>
-            <Icon name={item.icon} size={18} />
-            {item.label}
-            {item.href === '#/liked' && stats?.liked ? <span className="nav__badge">{stats.liked}</span> : null}
-          </a>
+        {NAV_GROUPS.map((group) => (
+          <div className="nav__group" key={group.title} role="group" aria-label={group.title}>
+            <p className="nav__title" aria-hidden="true">
+              {group.title}
+            </p>
+            <ul className="nav__list">
+              {group.items.map((item) => {
+                const active = isRouteActive(item.href, route);
+                return (
+                  <li key={item.href}>
+                    <a
+                      href={item.href}
+                      className={`nav__link${active ? ' is-active' : ''}`}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      <Icon name={item.icon} size={18} />
+                      {item.label}
+                      {item.href === '#/liked' && stats?.liked ? (
+                        <span className="nav__badge">{stats.liked}</span>
+                      ) : null}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ))}
       </nav>
 
@@ -66,6 +74,7 @@ export function Sidebar({ route, onUpload }: { route: string; onUpload: () => vo
               key={playlist.id}
               href={`#/playlists/${playlist.id}`}
               className={`sidebar__playlist${route === `/playlists/${playlist.id}` ? ' is-active' : ''}`}
+              aria-current={route === `/playlists/${playlist.id}` ? 'page' : undefined}
               title={playlist.name}
             >
               <span>{playlist.name}</span>

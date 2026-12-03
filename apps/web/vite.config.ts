@@ -43,5 +43,10 @@ export default defineConfig({
     // который отдаёт self-hosted API.
     outDir: process.env.OUT_DIR || 'dist',
     emptyOutDir: true,
+    // Lightning CSS по умолчанию переписывает `@media (max-width: …)` в синтаксис
+    // диапазонов (`width<=…`), который Safari младше 16.4 не понимает: на таком
+    // телефоне пропадали бы все правила адаптива. С этой целью сборка оставляет
+    // привычный `max-width` (этап C, точки перелома 1100 / 720 px).
+    cssTarget: 'safari15',
   },
 });

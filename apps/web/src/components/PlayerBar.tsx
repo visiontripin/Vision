@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useLibrary } from '../state/library';
 import { usePlayer } from '../state/player';
 import { isInteractiveTarget, isTopDialog } from '../keyboard';
+import { isPlayerBusy, playerStatusText } from '../player-status';
 import { Cover, Icon, useToast, Waveform } from '../ui';
 import { EffectsModal } from './EffectsModal';
 import { NowPlaying } from './NowPlaying';
@@ -35,6 +36,11 @@ export function PlayerBar() {
   if (!current) return null;
 
   const progress = player.duration > 0 ? Math.min(1, player.position / player.duration) : 0;
+
+  /* Состояние плеера: загрузка, буферизация, ошибка (ТЗ, часть I, §7). */
+  const busy = isPlayerBusy(player.status);
+  const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  const statusText = playerStatusText(player.status, player.error, online);
 
   const toggleLike = async () => {
     try {
@@ -68,26 +74,45 @@ export function PlayerBar() {
           title="Открыть плеер (F)"
         >
           <Cover track={current} size={52} />
-        <div className="player__meta">
-          <span className="player__title" title={current.title}>
-            {current.title}
-          </span>
-          <span className="player__artist">{current.artist}</span>
-        </div>
+          {/* только текст: кнопка внутри кнопки недопустима, повтор — рядом */}
+          <div className={`player__meta${statusText ? ' has-status' : ''}`}>
+            <span className="player__title" title={current.title}>
+              {current.title}
+            </span>
+            <span className="player__artist">{current.artist}</span>
+            <span
+              className={`player__status${player.status === 'error' ? ' player__status--error' : ''}`}
+              role="status"
+            >
+              {statusText}
+            </span>
+          </div>
           <span className="player__expand" aria-hidden="true">
             <Icon name="chevronDown" size={14} className="player__expandIcon" />
           </span>
         </button>
 
-        <button
-          type="button"
-          className={`iconbtn player__like${current.liked ? ' is-active' : ''}`}
-          aria-label={current.liked ? 'Убрать лайк' : 'Поставить лайк'}
-          aria-pressed={current.liked}
-          onClick={toggleLike}
-        >
-          <Icon name="heart" size={18} />
-        </button>
+        {player.status === 'error' ? (
+          <button
+            type="button"
+            className="iconbtn player__retry"
+            aria-label="Повторить загрузку"
+            title="Повторить загрузку"
+            onClick={player.retry}
+          >
+            <Icon name="repeat" size={18} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className={`iconbtn player__like${current.liked ? ' is-active' : ''}`}
+            aria-label={current.liked ? 'Убрать лайк' : 'Поставить лайк'}
+            aria-pressed={current.liked}
+            onClick={toggleLike}
+          >
+            <Icon name="heart" size={18} />
+          </button>
+        )}
       </div>
 
       <div className="player__center">
@@ -106,8 +131,9 @@ export function PlayerBar() {
           </button>
           <button
             type="button"
-            className="playbtn"
+            className={`playbtn${busy ? ' is-busy' : ''}`}
             aria-label={player.playing ? 'Пауза' : 'Играть'}
+            aria-busy={busy || undefined}
             onClick={player.toggle}
           >
             <Icon name={player.playing ? 'pause' : 'play'} size={20} />
@@ -138,7 +164,7 @@ export function PlayerBar() {
             peaks={current.peaks}
             progress={progress}
             onSeek={player.seekFraction}
-            height={38}
+            height={30}
           />
           <span className="player__time">{formatDuration(player.duration || current.duration)}</span>
         </div>
@@ -147,7 +173,7 @@ export function PlayerBar() {
       <div className="player__right">
         <button
           type="button"
-          className="iconbtn"
+          className="iconbtn player__btn--mute"
           aria-label={player.muted ? 'Включить звук' : 'Выключить звук'}
           onClick={player.toggleMute}
         >
@@ -165,7 +191,7 @@ export function PlayerBar() {
         />
         <button
           type="button"
-          className="iconbtn"
+          className="iconbtn player__btn--expand"
           aria-label="Развернуть плеер"
           aria-expanded={expanded}
           onClick={() => setExpanded(true)}
@@ -176,7 +202,7 @@ export function PlayerBar() {
         </button>
         <button
           type="button"
-          className="iconbtn"
+          className="iconbtn player__btn--effects"
           aria-label="Менеджер звуковых эффектов"
           title="Менеджер звуковых эффектов (DSP)"
           aria-expanded={player.effectsOpen}
@@ -186,7 +212,7 @@ export function PlayerBar() {
         </button>
         <button
           type="button"
-          className="iconbtn"
+          className="iconbtn player__btn--queue"
           aria-label="Очередь воспроизведения"
           aria-expanded={player.queueOpen}
           onClick={() => player.setQueueOpen(!player.queueOpen)}
