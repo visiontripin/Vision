@@ -1,10 +1,10 @@
 # Vision v2 — репетиция Stack Ready на ПК владельца (runbook)
 
-**Статус:** готовая к исполнению инструкция для владельца (turnkey-пакет). Ничто здесь не принято, пока владелец не выполнит шаги и не зафиксирует результаты в [`PLATFORM-OPERATIONS.md`](PLATFORM-OPERATIONS.md) §5 и [`ROADMAP-v2.md`](ROADMAP-v2.md) §17.4. Техническая репетиция ≠ юридическое разрешение на публичный UGC.
+**Статус:** готовая к исполнению инструкция для владельца (turnkey-пакет). Ничто здесь не принято, пока владелец не выполнит шаги и не зафиксирует результаты в [`PLATFORM-OPERATIONS.md`](PLATFORM-OPERATIONS.md) §5 и [`ROADMAP.md`](ROADMAP.md). Техническая репетиция ≠ юридическое разрешение на публичный UGC.
 
-Закрывает owner-run пробелы ADR-0021: backup/restore/rollback rehearsal, live Redis verification + rate-limit review, production observability wiring, SQLite importer rehearsal. CI evidence (PostgreSQL 16 + pgvector, Redis/BullMQ, MinIO) уже пройдена на ветке; этот runbook дополняет её репетицией на машине владельца.
+Закрывает owner-run пробелы ADR-0021: backup/restore/rollback rehearsal, live Redis verification + rate-limit review, production observability wiring, SQLite importer rehearsal. CI evidence (PostgreSQL 16 + pgvector, Redis/BullMQ, MinIO) уже пройдена на `main`; этот runbook дополняет её репетицией на машине владельца.
 
-**Предусловия:** Windows 10/11, Docker Desktop (WSL2 backend) запущен, checkout `main` (работа ветки `arena/3e05af70-vision` интегрирована в `main` 2026-11-24), Node ≥ 22.16 (`node --version`), `npm ci` выполнен, порт 4400/9001 свободны, ≥ 10 ГБ диска, все команды из корня репозитория в PowerShell.
+**Предусловия:** Windows 10/11, Docker Desktop (WSL2 backend) запущен, checkout `main`, Node ≥ 22.16 (`node --version`), `npm ci` выполнен, порт 4400/9001 свободны, ≥ 10 ГБ диска, все команды из корня репозитория в PowerShell.
 
 ## A. Поднять изолированный локальный контур
 
@@ -163,4 +163,4 @@ docker compose --env-file .env.platform.local -f compose.platform.local.yml exec
 | E2 importer apply на одноразовом контуре, reconciliation подписан | | | |
 | Owner Stack Ready sign-off (ADR-0021) | | | |
 
-Gate **не принят**, пока все строки не заполнены и результаты не перенесены в `PLATFORM-OPERATIONS.md` §5. Дополнительно остаются самостоятельными блокерами: внешнее юридическое заключение, согласие бета-участников, ADR-0015. Технический gate не разрешает публичные UGC-загрузки, рекламу, монетизацию или эфир.
+Gate **не принят**, пока все строки не заполнены и результаты не перенесены в `PLATFORM-OPERATIONS.md` §5. Дополнительно остаются самостоятельными блокерами: внешнее юридическое заключение, согласие бета-участников, ADR-0015. Технический gate не разрешает публичный запуск, рекламу, монетизацию или эфир; экспериментальный открытый режим — отдельное решение владельца (ADR-0024).

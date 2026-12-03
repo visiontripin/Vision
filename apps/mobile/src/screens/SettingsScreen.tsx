@@ -101,7 +101,7 @@ export function SettingsScreen({
               <Text style={styles.hint}>
                 Все ваши устройства с приложением видят одну библиотеку — в любой сети, не только
                 по Wi-Fi. Для этого нужен адрес реестра (свой сервер Vision или ваш хостинг,
-                см. docs/SYNC.md).
+                см. docs/archive/SYNC.md).
               </Text>
               <TextInput
                 style={styles.input}

@@ -20,17 +20,18 @@
 - **Web-плеер** — библиотека, волновой плеер, плейлисты, лайки, приватные ссылки; работает офлайн через IndexedDB (GitHub Pages, без сервера).
 - **API** — Node 22 + SQLite: стриминг, транскодинг, FTS, метрики, OpenAPI.
 - **Клиенты** — Android/iOS (Expo), Windows/Linux (Tauri), панель Vision Server.
-- **Платформа v2** — backend-first контур (PostgreSQL + pgvector, Redis, S3, очередь, moderation/rights, радио): существенно реализован, гейты приёмки открыты — `docs/ROADMAP-v2.md`.
+- **Платформа v2** — серверный контур (PostgreSQL + pgvector, Redis, S3, очередь, модерация и права, радио) и локальный сервер на Windows.
+- **Семейная альфа** — загрузка альбомов с обложкой, доступ по аккаунту, клиент слушателя на GitHub Pages.
 
 ## Статус
 
-Vision Audio v2 находится в разработке. Публичная платформа, персональное радио и загрузка музыки пока не запущены. Сейчас нет открытой беты; мы не принимаем музыкальные файлы и не набираем участников. Где остановились и что дальше — [`docs/DEVELOPMENT-ROADMAP.md`](docs/DEVELOPMENT-ROADMAP.md).
+Vision Audio v2 в разработке. Идёт семейная альфа с экспериментальным открытым режимом на ПК владельца. Публичная бета не начата, персональное радио не запущено, юридическая рамка не согласована. Где остановились и что дальше — [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Демоверсия
 
 - 🎧 **Локально, без сборки:** [`index.html`](index.html) — работающее демо плеера в одном файле (генерирует аудио в браузере, ничего не отправляет на сервер).
 - 🎤 **Презентация проекта:** [`main.html`](main.html).
-- 🌐 **Онлайн:** [ранняя демоверсия на GitHub Pages](https://visiontripin.github.io/Vision/) — существующий прототип личной библиотеки, а не Vision Audio v2 и не демоверсия будущего радио.
+- 🌐 **Онлайн:** [GitHub Pages](https://visiontripin.github.io/Vision/) — клиент слушателя семейной альфы. Он работает, только пока запущен сервер владельца.
 
 ## Документация
 
@@ -39,7 +40,7 @@ Vision Audio v2 находится в разработке. Публичная �
 | Зачем | Документ |
 |---|---|
 | Внести изменения в код | [`CONTRIBUTING.md`](CONTRIBUTING.md) — ветки, PR, гейты, правила документации |
-| Понять, куда движемся | [`docs/ROADMAP-v2.md`](docs/ROADMAP-v2.md), [`docs/DEVELOPMENT-ROADMAP.md`](docs/DEVELOPMENT-ROADMAP.md) |
+| Понять, куда движемся | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
 | Поднять и проверить локально | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) |
 | Роли, RACI и промпты агентов | [`docs/ROLES.md`](docs/ROLES.md) |
 | Архитектура и API | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/API.md`](docs/API.md) |

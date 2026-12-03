@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased — 2026-12-03
+
+**Семейная и открытая альфа платформы v2 (PR #56–#62) и наведение порядка в репозитории.**
+
+Платформа v2, слито в `main` 2026-12-03:
+
+- #56 — диагностика отказа предварительной проверки Pages (`scripts/check-pages-backend.mjs`).
+- #57 — семейная библиотека: интерфейс приближен к референсному музыкальному приложению.
+- #58 — загрузка альбома и навигация при воспроизведении в семейном интерфейсе; расширен browser smoke.
+- #59 — новые альбомы по умолчанию доступны зарегистрированным слушателям: миграция `013_album_audience.sql`, доступ по аккаунту, аудитория альбома в OpenAPI.
+- #60 — экспериментальные открытая регистрация и загрузки (ADR-0024): флаги `PLATFORM_LOCAL_FAMILY_MODE`, `PLATFORM_PUBLIC_CREATORS`, `PLATFORM_PAGES_CORS`, режим `up-public-creators`; шлюз Pages пропускает регистрацию, вход и прослушивание, но блокирует внешнюю загрузку.
+- #61 — ограничение ресурсов открытого режима: общий лимит учтённых оригиналов, резервов и обложек 10 ГиБ (`services/api/src/platform/upload-budget.js`, `PLATFORM_GLOBAL_UPLOAD_BUDGET_BYTES`).
+- #62 — обновление интерфейса музыкальной библиотеки.
+- Миграции платформы: 001–013. Актуальный контракт v2 — `GET /api/v2/openapi.json`.
+
+Репозиторий и документация:
+
+- Удалены 26 неактуальных веток, на remote осталась только `main`; PR #63 закрыт. Неслитые коммиты сохранены тегами `archive/*` (6 новых тегов).
+- Дорожная карта сведена в `docs/ROADMAP.md`. `docs/ROADMAP-v2.md` разделён на `docs/design/*` (целевой дизайн, не текущий код). `docs/DEVELOPMENT-ROADMAP.md`, `docs/PROJECT-NOTES.md` и `docs/AGENT-PLAYBOOK.md` удалены: их статусные пометки заменены CHANGELOG и ROADMAP, правила для агентов — `AGENTS.md`.
+- `docs/ROLES.md` переписан: 8 активных ролей (PO, TL, BE, FE, QA, OPS, SEC, DOCS), отложенные роли, гейты Contract/Code/Release.
+- `CONTRIBUTING.md`, `AGENTS.md`, `docs/INDEX.md`, `SECURITY.md`, `README.md`, `main.html`, `docs/LOCAL-SERVER.md` (был `BETA-WINDOWS-LOCAL.md`), `docs/OWNER-CHECKLIST.md`, `docs/PRODUCT.md`, `docs/ALBUM-UPLOAD-V2.md`, `docs/DEVELOPMENT.md`, `docs/API.md`, `docs/RELEASES.md`, `docs/DOWNLOADS.md`, `docs/BETA-PLAN.md`, `docs/INTERNAL-ALPHA-PLAN.md`, `docs/PLATFORM-OPERATIONS.md`, `docs/PLATFORM-REHEARSAL.md` приведены в соответствие с кодом и ADR-0024.
+- Устаревшие документы перенесены в `docs/archive/`. ADR 0012, 0014, 0016, 0021, 0022, 0023 уточнены по фактическому состоянию; добавлен ADR-0024.
+- Статусные заметки из неслитых веток (`Record …`) в документацию не переносились; они доступны по тегам `archive/arena-*`.
+
+Сбои CI на `main` 2026-12-03 (логи недоступны, причины не подтверждены):
+
+- CI на `7e27113` (PR #60): шаг установки FFmpeg завершился по тайм-ауту (exit 124), живой тест загрузки пропущен; следующие запуски зелёные.
+- Pages на `c29bb85` (PR #61): не прошла предварительная проверка HTTPS-шлюза семейного клиента (exit 1). Публикация Pages на `main` зависит от доступности сервера владельца. Следующий запуск на `c0aed11` (PR #62) прошёл.
+
 ## Unreleased — 2026-11-24
 
 **Интеграция ветки `arena/3e05af70-vision` в `main` и наведение порядка в репозитории.**
@@ -70,7 +99,7 @@ Android workflow проверяет, что APK не содержит `libnode.s
 полный доступ к `/api/health`, файлам и перемотке без внешнего сервера. Общая
 библиотека при этом не выключается — треки других устройств по-прежнему приходят
 через реестр в любой сети. Экспериментальная реализация удалена в 0.30.0; список
-изменений и причина разворота сохранены в [`docs/WORKSPACE-RECOVERY-LOG.md`](docs/WORKSPACE-RECOVERY-LOG.md).
+изменений и причина разворота сохранены в [`docs/archive/WORKSPACE-RECOVERY-LOG.md`](docs/archive/WORKSPACE-RECOVERY-LOG.md).
 
 ### Почему Node 24, а не npm-пакет
 

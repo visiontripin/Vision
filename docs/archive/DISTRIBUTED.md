@@ -110,7 +110,7 @@ blob_seeds  (hash, device_id, kind, base_url, servable, online_at, PK(hash, devi
 Практические команды для двух узлов, домашней сети и публичных адресов удалены из
 активной документации. Эта legacy-схема не входит в тест v2; не используйте её для
 экспонирования API или обмена пользовательскими аудиофайлами. Для локальной проверки
-v2 см. [`BETA-WINDOWS-LOCAL.md`](BETA-WINDOWS-LOCAL.md).
+v2 см. [`BETA-WINDOWS-LOCAL.md`](../LOCAL-SERVER.md).
 
 ## Что даёт клиентам
 

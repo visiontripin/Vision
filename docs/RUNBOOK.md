@@ -1,6 +1,6 @@
 # Runbook: архивные операции legacy private API
 
-> **Не использовать как инструкцию к запуску Vision Audio v2 или публичному staging.** Это справочник для прежнего SQLite API. Его небезопасные defaults — `HOST=0.0.0.0` и `VISION_PASSWORD=vision`. Не открывайте legacy API в домашнюю сеть или интернет с этими настройками; в рамках текущего проекта не публикуйте его через firewall, router, tunnel, Docker port или reverse proxy. Для выбранной локальной проверки v2 используйте только [`BETA-WINDOWS-LOCAL.md`](BETA-WINDOWS-LOCAL.md), где API ограничен `127.0.0.1:4400`.
+> **Не использовать как инструкцию к запуску Vision Audio v2 или публичному staging.** Это справочник для прежнего SQLite API. Его небезопасные defaults — `HOST=0.0.0.0` и `VISION_PASSWORD=vision`. Не открывайте legacy API в домашнюю сеть или интернет с этими настройками; в рамках текущего проекта не публикуйте его через firewall, router, tunnel, Docker port или reverse proxy. Для выбранной локальной проверки v2 используйте только [`LOCAL-SERVER.md`](LOCAL-SERVER.md), где API ограничен `127.0.0.1:4400`.
 
 Windows Vision Server и console workflow временно заморожены по ADR-0016; отдельное требование владельца к Windows-службе/автозапуску/admin installer остаётся нерешённым и не считается отменённым. Public UGC, peer seeding и рекламные функции не включать до прохождения своих гейтов.
 
@@ -227,7 +227,7 @@ Network → Offline → перезагрузить страницу (должн�
 
 ## 5.3.1 Android / Termux
 
-Архивное описание прежнего Termux self-hosted режима — `docs/TERMUX.md`. Встроенный
+Архивное описание прежнего Termux self-hosted режима — `docs/archive/TERMUX.md`. Встроенный
 сервер в мобильном APK отменён; этот режим не является целевой публичной платформой v2.
 
 ## 5.4 Архивная панель Vision Server (v0.15.0)
@@ -237,7 +237,7 @@ Android APK и маршрут `/admin` из этой версии не след�
 установки или поддерживаемым release-каналом. Windows build/install/runtime не
 подтверждены, автоматическая публикация выключена. Отдельное требование владельца к
 Windows-службе с автозапуском и admin installer конфликтует с временной заморозкой и
-остаётся открытым; см. [`HOME-SERVER-WINDOWS.md`](HOME-SERVER-WINDOWS.md).
+остаётся открытым; см. [`HOME-SERVER-WINDOWS.md`](archive/HOME-SERVER-WINDOWS.md).
 
 ## 5.5 Приватные ссылки (v0.12.0)
 
@@ -273,7 +273,7 @@ Windows-службе с автозапуском и admin installer конфли
   `VISION_SECRET` обнуляет узнаваемость старых IP (новые хеши не совпадут) — это
   ожидаемо; сырых адресов в БД и логах нет.
 - **Ссылка не работает, когда файла нет ни у кого**: страница открывается (`200`), но
-  поток отвечает `409 no_source`, пока не появится живой сид (см. `docs/DISTRIBUTED.md`).
+  поток отвечает `409 no_source`, пока не появится живой сид (см. `docs/archive/DISTRIBUTED.md`).
 - **OG-превью не обновляется** в Telegram/WhatsApp: мессенджеры кэшируют карточку.
   После смены обложки отправьте ссылку с новым токеном (перевыпуск).
 - Проверка одной командой: `curl -sI "localhost:4000/s/<token>" | head -1` → `200`
@@ -356,7 +356,7 @@ Windows-службе с автозапуском и admin installer конфли
 
 Этот раздел обновлён: v2 PostgreSQL API уже содержит upload intent/complete, private S3 ingest, outbox/worker, owner rights submission, moderation decision и публикацию через каталог. Утверждение ниже в старых ревизиях, что upload/ingest API отсутствует, устарело. Эти API **не** используются legacy `npm start`, который остаётся отдельным SQLite-сервером личной библиотеки; данные двух контуров не мигрируются автоматически.
 
-Локальный Compose-контур для Windows и его loopback ограничения описаны в [`BETA-WINDOWS-LOCAL.md`](BETA-WINDOWS-LOCAL.md). Backup/restore/rollback, SQLite→Postgres migration/reconciliation и operational checks описаны в [`PLATFORM-OPERATIONS.md`](PLATFORM-OPERATIONS.md); turnkey owner-репетиция Stack Ready (backup/restore/rollback, live Redis, observability, importer, подпись) — в [`PLATFORM-REHEARSAL.md`](PLATFORM-REHEARSAL.md). Команды v2:
+Локальный Compose-контур для Windows и его loopback ограничения описаны в [`LOCAL-SERVER.md`](LOCAL-SERVER.md). Backup/restore/rollback, SQLite→Postgres migration/reconciliation и operational checks описаны в [`PLATFORM-OPERATIONS.md`](PLATFORM-OPERATIONS.md); turnkey owner-репетиция Stack Ready (backup/restore/rollback, live Redis, observability, importer, подпись) — в [`PLATFORM-REHEARSAL.md`](PLATFORM-REHEARSAL.md). Команды v2:
 
 ```powershell
 npm run platform:local:init
