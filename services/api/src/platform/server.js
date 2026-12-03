@@ -220,7 +220,7 @@ function bearerToken(req) {
 /**
  * Creates the isolated v2 platform API. It is deliberately separate from the
  * legacy SQLite HTTP server until a reviewed cutover is approved.
- * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean, familyInvitationsEnabled?: boolean, pagesCorsEnabled?: boolean,
+ * @param {{pool: import('pg').Pool, secret?: string|Buffer, registrationEnabled?: boolean, familyInvitationsEnabled?: boolean, pagesCorsEnabled?: boolean, publicCreators?: boolean,
  *   uploadsEnabled?: boolean, albumDraftsEnabled?: boolean, familyUiEnabled?: boolean, maxUploadBytes?: number, storage?: ReturnType<typeof import('./storage.js').createS3Storage>,
  *   rateLimiter: Pick<ReturnType<typeof import('./rate-limit.js').createPlatformRateLimiter>, 'consume'> & {ready?: () => Promise<unknown>},
  *   metricsToken?: string, ttsProvider?: import('./voice.js').TtsProvider}} options
@@ -231,6 +231,7 @@ export function createPlatformServer({
   registrationEnabled = false,
   familyInvitationsEnabled = false,
   pagesCorsEnabled = false,
+  publicCreators = false,
   uploadsEnabled = false,
   albumDraftsEnabled = false,
   familyUiEnabled = false,
@@ -271,7 +272,7 @@ export function createPlatformServer({
       }));
     });
     void handleRequest(req, res, {
-      pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+      pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, publicCreators, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
       rateLimiter, metricsToken, metrics, ttsProvider, requestId,
     });
   });
@@ -282,7 +283,7 @@ export function createPlatformServer({
 
 async function handleRequest(req, res, context) {
   const {
-    pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
+    pool, signingKey, registrationEnabled, familyInvitationsEnabled, pagesCorsEnabled, publicCreators, uploadsEnabled, albumDraftsEnabled, familyUiEnabled, maxUploadBytes, storage,
     rateLimiter, metricsToken, metrics, ttsProvider, requestId,
   } = context;
   const method = String(req.method || 'GET').toUpperCase();
@@ -337,7 +338,7 @@ async function handleRequest(req, res, context) {
     }
     // Strict opt-in: only our Pages origin, only known family routes; never
     // allow credentialed cookies or reflect arbitrary origins/headers.
-    const familyRoute = pathname === '/api/v2/auth/register-invited' || pathname === '/api/v2/auth/login' || pathname === '/api/v2/auth/logout' || pathname === '/api/v2/me/artist' || pathname === '/api/v2/uploads' || pathname === '/api/v2/album-drafts' || pathname === '/api/v2/shared-albums' || uploadContentMatch || uploadCompleteMatch || albumCoverMatch || sharedAlbumCoverMatch || albumGrantMatch || albumRevokeMatch || sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch || albumDraftMatch;
+    const familyRoute = pathname === '/api/v2/auth/register-invited' || pathname === '/api/v2/auth/register' || pathname === '/api/v2/auth/login' || pathname === '/api/v2/auth/logout' || pathname === '/api/v2/me/artist' || pathname === '/api/v2/uploads' || pathname === '/api/v2/album-drafts' || pathname === '/api/v2/shared-albums' || uploadContentMatch || uploadCompleteMatch || albumCoverMatch || albumAudienceMatch || sharedAlbumCoverMatch || albumGrantMatch || albumRevokeMatch || sharedAlbumStreamMatch || sharedAlbumMediaMatch || sharedAlbumMatch || albumDraftMatch;
     if (pagesCorsEnabled && familyRoute) {
       res.setHeader('Vary', 'Origin');
       if (req.headers.origin === PAGES_ORIGIN) {
@@ -446,7 +447,7 @@ async function handleRequest(req, res, context) {
         requestId,
       )) return;
       assertAllowedFields(body, ['email', 'password', 'displayName']);
-      const result = await registerWithPassword(pool, body, { secret: signingKey });
+      const result = await registerWithPassword(pool, body, { secret: signingKey, defaultQuota: publicCreators });
       sendJson(res, 201, result);
       return;
     }
@@ -676,6 +677,7 @@ async function handleRequest(req, res, context) {
     if (pathname === '/api/v2/uploads') {
       if (!uploadsEnabled) throw new PlatformAuthError('uploads_disabled', 403, 'Uploads are currently disabled.');
       const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      if (publicCreators) await pool.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1,$2,$3) ON CONFLICT (user_id) DO NOTHING', [actor.id, 1073741824, 40]);
       const body = await readJson(req);
       assertAllowedFields(body, ['title', 'artistDisplay', 'contentType', 'sizeBytes']);
       const idempotencyKey = req.headers['idempotency-key'];

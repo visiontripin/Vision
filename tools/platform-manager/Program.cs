@@ -162,10 +162,11 @@ internal sealed class ManagerForm : Form
         this.root = root;
         Text = "Vision v2 — локальный тестовый сервер";
         Width = 940; Height = 680; MinimumSize = new Size(680, 480);
-        var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Семейный режим экспериментален. Доступ извне выключен до отдельного подтверждения.\nНужен запущенный Docker Desktop (Linux containers). Открытая регистрация отключена." };
+        var note = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(12), Text = "Семейный режим экспериментален. Доступ извне выключен до отдельного подтверждения.\nНужен запущенный Docker Desktop (Linux containers). Открытый режим включается отдельно." };
         AddButton("Запустить технический режим", async () => await StartStack(false));
         AddButton("Запустить семейный режим", async () => await StartStack(true));
         AddButton("Подготовить подключение Pages", async () => await StartStack(true, pages: true));
+        AddButton("Открыть регистрацию и загрузку", async () => await StartStack(true, pages: true, creators: true));
         AddButton("Проверить шлюз Pages", async () => await CheckPagesGateway());
         AddButton("Проверить HTTPS", async () => await CheckFamilyHttps());
         AddButton("Включить доступ извне", async () => await StartFamilyTunnel());
@@ -218,10 +219,19 @@ internal sealed class ManagerForm : Form
         }
         catch { Write("Не удалось записать журнал операций. Проверьте права на папку logs."); }
     }
-    private async Task StartStack(bool family, bool pages = false)
+    private async Task StartStack(bool family, bool pages = false, bool creators = false)
     {
         if (familyTunnel != null && !familyTunnel.HasExited) { Write("Сначала выключите доступ извне, прежде чем менять режим сервера."); return; }
-        if (family)
+        if (creators)
+        {
+            var publicConfirm = MessageBox.Show(this,
+                "Открытая регистрация и загрузка позволят любому человеку создать аккаунт и отправить файлы на этот ПК после включения туннеля. " +
+                "Экспериментальная обработка медиа не прошла независимую проверку безопасности; возможны вредоносные файлы, злоупотребления и заполнение диска. " +
+                "Квоты не устраняют все риски. Сначала сохраните проверенную резервную копию. Продолжить?",
+                "Открытый режим — эксперимент", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (publicConfirm != DialogResult.Yes) return;
+        }
+        if (family && !creators)
         {
             var confirm = MessageBox.Show(this,
                 "Экспериментальный семейный режим включит загрузки и регистрацию только по одноразовому коду на этом компьютере. " +
@@ -245,7 +255,7 @@ internal sealed class ManagerForm : Form
             if (!await RunCommand("init")) return;
         }
         Write("Запуск сервисов. Первый запуск может занять несколько минут...");
-        if (await RunCommand(pages ? "up-family-gateway" : family ? "up-family" : "up"))
+        if (await RunCommand(creators ? "up-public-creators" : pages ? "up-family-gateway" : family ? "up-family" : "up"))
         {
             await CheckHealth();
             if (pages) await CheckPagesGateway();
@@ -452,19 +462,22 @@ internal sealed class ManagerForm : Form
         request.Headers.TryAddWithoutValidation("Origin", "https://visiontripin.github.io");
         request.Headers.TryAddWithoutValidation("Access-Control-Request-Method", "POST");
         request.Headers.TryAddWithoutValidation("Access-Control-Request-Headers", "content-type");
+        bool publicCreators = false;
         try
         {
             using var response = await client.SendAsync(request);
             using var upload = await client.GetAsync("http://127.0.0.1:4402/api/v2/uploads");
             bool originAllowed = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values) && values.SingleOrDefault() == "https://visiontripin.github.io";
-            if ((int)response.StatusCode != 204 || !originAllowed || (int)upload.StatusCode != 404)
-            { Write("Локальный шлюз не прошёл проверку режима слушателя. Сначала обновите пакет и запустите подготовку Pages."); return; }
+            if ((int)response.StatusCode != 204 || !originAllowed || ((int)upload.StatusCode != 404 && (int)upload.StatusCode != 405))
+            { Write("Локальный шлюз не прошёл проверку. Сначала обновите пакет и запустите подготовку Pages."); return; }
+            publicCreators = (int)upload.StatusCode == 405;
         }
         catch (HttpRequestException) { Write("Локальный шлюз недоступен. Сначала запустите подготовку Pages."); return; }
         catch (TaskCanceledException) { Write("Локальный шлюз не ответил. Туннель не включён."); return; }
         var confirm = MessageBox.Show(this,
-            "ВНИМАНИЕ: Tailscale Funnel откроет шлюз Vision для всего интернета. Доступ к альбомам защищён аккаунтами и приглашениями, но сервис экспериментальный и не прошёл независимую проверку безопасности. " +
-            "Загрузка и управление альбомами доступны только на этом ПК. Не открывайте порты роутера. " +
+            "ВНИМАНИЕ: Tailscale Funnel откроет шлюз Vision для всего интернета. Сервис экспериментальный и не прошёл независимую проверку безопасности. " +
+            (publicCreators ? "Открыты регистрация и загрузка файлов всеми пользователями: возможны вредоносные файлы и заполнение диска. " : "Регистрация только по коду, загрузка и управление доступны только на этом ПК. ") +
+            "Не открывайте порты роутера. " +
             "Чтобы отключить туннель, нажмите «Выключить доступ извне» или закройте это окно. Продолжить?",
             "Публичный HTTPS — частная альфа", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (confirm != DialogResult.Yes) return;

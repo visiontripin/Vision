@@ -84,9 +84,9 @@ function mapUniqueViolation(error, code, message) {
 /**
  * @param {import('pg').Pool} pool
  * @param {{email: unknown, password: unknown, displayName: unknown}} input
- * @param {{secret?: string|Buffer, nowMs?: number, invitationCode?: unknown}} [options]
+ * @param {{secret?: string|Buffer, nowMs?: number, invitationCode?: unknown, defaultQuota?: boolean}} [options]
  */
-export async function registerWithPassword(pool, input, { secret, nowMs = Date.now(), invitationCode } = {}) {
+export async function registerWithPassword(pool, input, { secret, nowMs = Date.now(), invitationCode, defaultQuota = false } = {}) {
   const key = requirePlatformAuthSecret(secret);
   const email = normalizeEmail(input?.email);
   if (typeof input?.displayName !== 'string') {
@@ -110,6 +110,8 @@ export async function registerWithPassword(pool, input, { secret, nowMs = Date.n
       if (invitation) {
         await client.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1,$2,$3)', [user.id, invitation.storage_limit_bytes, invitation.monthly_upload_limit]);
         await client.query('UPDATE family_registration_invitations SET consumed_at=$2, consumed_by=$3 WHERE code_hash=$1', [invitation.hash, new Date(nowMs), user.id]);
+      } else if (defaultQuota) {
+        await client.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1,$2,$3)', [user.id, 1073741824, 40]);
       }
       return (await authBundle(client, user, { secret: key, nowMs })).tokens;
     });
