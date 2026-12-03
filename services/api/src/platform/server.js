@@ -51,11 +51,13 @@ const FAMILY_ASSETS = new Map([
   ['/family', ['index.html', 'text/html; charset=utf-8']],
   ['/family/app.mjs', ['app.mjs', 'text/javascript; charset=utf-8']],
   ['/family/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/family/hero.jpg', ['hero.jpg', 'image/jpeg']],
 ]);
 const ROUTE_METHODS = new Map([
   ['/family', ['GET']],
   ['/family/app.mjs', ['GET']],
   ['/family/style.css', ['GET']],
+  ['/family/hero.jpg', ['GET']],
   ['/metrics', ['GET']],
   ['/api/v2/health', ['GET']],
   ['/api/v2/openapi.json', ['GET']],

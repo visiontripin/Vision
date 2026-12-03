@@ -31,6 +31,7 @@ test('disabled build preserves the existing site; enabled build pins the reviewe
     const html = await readFile(path.join(web, 'dist-pages/index.html'), 'utf8');
     const script = await readFile(path.join(web, 'dist-pages/family-assets/app.mjs'), 'utf8');
     assert.match(html, /\.\/family-assets\/app\.mjs/);
+    assert.ok((await readFile(path.join(web, 'dist-pages/family-assets/hero.jpg'))).length > 0);
     assert.match(script, /const backendOrigin = "https:\/\/media\.example\.test"/);
     assert.doesNotMatch(script, /searchParams\.get\(['"](?:server|backend|api)/);
     assert.match(script, /redirect: 'error'/);

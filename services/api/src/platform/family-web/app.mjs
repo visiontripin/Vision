@@ -194,7 +194,15 @@ async function loadSharedAlbums(append = false) {
     for (const album of data.items) {
       if (!UUID.test(album.id)) continue;
       const li = document.createElement('li'), button = document.createElement('button');
-      button.type = 'button'; button.className = 'track'; button.textContent = `${album.title} — ${album.artistDisplay}`;
+      button.type = 'button'; button.className = 'track';
+      const art = document.createElement('span'); art.className = 'tile-art';
+      const fallback = document.createElement('span'); fallback.className = 'tile-fallback'; fallback.textContent = '♫'; fallback.setAttribute('aria-hidden', 'true');
+      const playIcon = document.createElement('span'); playIcon.className = 'tile-play'; playIcon.textContent = '▶'; playIcon.setAttribute('aria-hidden', 'true');
+      art.append(fallback, playIcon);
+      const title = document.createElement('span'); title.className = 'tile-title'; title.textContent = album.title;
+      const artist = document.createElement('span'); artist.className = 'tile-artist'; artist.textContent = album.artistDisplay;
+      button.setAttribute('aria-label', `Открыть альбом ${album.title} — ${album.artistDisplay}`);
+      button.append(art, title, artist);
       button.addEventListener('click', () => { $('album-id').value = album.id; void openAlbum(album.id).then(() => { if (activeAlbum?.id === album.id) $('album-content').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }); });
       li.append(button); list.append(li);
       void loadListCover(album.id, button, sessionToken, listGeneration);
@@ -214,7 +222,7 @@ async function loadListCover(albumId, button, sessionToken, generation) {
     if (sessionToken !== accessToken || generation !== listGeneration || !button.isConnected) return;
     const url = URL.createObjectURL(blob); listCoverUrls.add(url);
     const image = document.createElement('img'); image.src = url; image.alt = ''; image.className = 'tile-cover';
-    button.prepend(image);
+    button.querySelector('.tile-art').prepend(image);
   } catch { /* A placeholder remains if a cover is unavailable. */ }
 }
 
@@ -248,7 +256,7 @@ $('login-form').addEventListener('submit', async event => {
     await request('/api/v2/auth/logout', { method: 'POST', body: { refreshToken: session.refreshToken }, authenticated: false });
     accessToken = session.accessToken;
     currentUser = session.user;
-    $('welcome').textContent = `Вы вошли как ${session.user.displayName}. Сессия действует до 15 минут.`;
+    $('welcome').textContent = `Привет, ${session.user.displayName}! Сессия действует до 15 минут.`;
     $('account-id').textContent = session.user.id;
     $('login-panel').hidden = true;
     $('album-panel').hidden = false;
@@ -477,4 +485,4 @@ $('revoke-link').addEventListener('click', async () => {
   } catch (error) { status(error.message || 'Не удалось отозвать доступ.'); }
 });
 
-$('nav-upload').addEventListener('click', () => { $('upload-panel').open = true; });
+for (const link of document.querySelectorAll('#nav-upload, .top-action')) link.addEventListener('click', event => { if (accessToken) $('upload-panel').open = true; else { event.preventDefault(); $('login-panel').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); } });

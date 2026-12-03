@@ -37,6 +37,7 @@ export async function buildPagesFamily({ root = ROOT, outDir = process.env.OUT_D
   const app = original.replace(needle, `const backendOrigin = ${JSON.stringify(origin)};`);
   await writeFile(path.join(assets, 'app.mjs'), app);
   await writeFile(path.join(assets, 'style.css'), await readFile(path.join(source, 'style.css')));
+  await writeFile(path.join(assets, 'hero.jpg'), await readFile(path.join(source, 'hero.jpg')));
   await writeFile(path.join(dir, 'index.html'), index);
   return true;
 }
