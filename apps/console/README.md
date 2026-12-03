@@ -9,7 +9,7 @@
 `apps/console` содержит прототип отдельной Windows-службы Vision Server. Это legacy-
 контур одно-владельческого API/SQLite, а не мультипользовательский API v2 и не
 локальная среда для теста платформы независимой музыки. Для проверки v2 используйте
-только loopback-сценарий [`../../docs/BETA-WINDOWS-LOCAL.md`](../../docs/BETA-WINDOWS-LOCAL.md).
+только loopback-сценарий [`../../docs/LOCAL-SERVER.md`](../../docs/LOCAL-SERVER.md).
 
 Android-приложение Vision Audio остаётся клиентом внешнего API: серверный Node/JNI
 удалён из APK.
@@ -26,7 +26,7 @@ Android-приложение Vision Audio остаётся клиентом вн
 Ранее сформулированное требование владельца к Windows-службе остаётся открытым и
 сталкивается с заморозкой desktop/console до PMF. Заморозка не означает ни выполнения,
 ни отмены этого требования. Решение и критерии будущей проверки — в
-[`../../docs/HOME-SERVER-WINDOWS.md`](../../docs/HOME-SERVER-WINDOWS.md) и
+[`../../docs/archive/HOME-SERVER-WINDOWS.md`](../../docs/archive/HOME-SERVER-WINDOWS.md) и
 [`../../docs/adr/0016-platform-freeze-until-pmf.md`](../../docs/adr/0016-platform-freeze-until-pmf.md).
 
 ## Состав прототипа (не подтверждён на Windows)
@@ -41,5 +41,5 @@ FFmpeg, WinSW-служба `VisionServer`, первичная настройка
 До отдельного решения владельца не запускать ручной Windows workflow, не публиковать
 артефакты и не открывать API в домашнюю сеть или интернет. Если эксперимент будет
 разморожен, пройти все пункты проверки из
-[`../../docs/HOME-SERVER-WINDOWS.md`](../../docs/HOME-SERVER-WINDOWS.md) на чистой
+[`../../docs/archive/HOME-SERVER-WINDOWS.md`](../../docs/archive/HOME-SERVER-WINDOWS.md) на чистой
 Windows 10/11 x64 и обновить эту заметку только после фактических результатов.

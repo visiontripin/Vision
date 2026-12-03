@@ -5,6 +5,7 @@ import type { Track } from '@vision/shared';
 import { api } from '../api';
 import { ensureMedia, getMedia, invalidateMedia } from '../media';
 import { offlinePlayable } from '../offline';
+import { isInteractiveTarget } from '../keyboard';
 import { useLibrary } from './library';
 import {
   DEFAULT_EFFECTS_STATE,
@@ -443,9 +444,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   /* ---- клавиатура ---- */
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // Space и стрелки на кнопке, ссылке, поле или ползунке принадлежат этому элементу
+      if (isInteractiveTarget(event.target)) return;
 
       if (event.code === 'Space') {
         event.preventDefault();

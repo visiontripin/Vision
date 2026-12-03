@@ -7,7 +7,7 @@
 > Владелец выбрал v2-платформу и Windows для локального beta-prep. Это legacy
 > Vision Server/SQLite-эксперимент, он не запускает v2 API и не подходит для этого
 > сценария. Локальный backend smoke описан отдельно в
-> [`BETA-WINDOWS-LOCAL.md`](BETA-WINDOWS-LOCAL.md); он использует Docker Compose,
+> [`BETA-WINDOWS-LOCAL.md`](../LOCAL-SERVER.md); он использует Docker Compose,
 > а не Windows-службу, и пока не является сайтом или бетой.
 
 ## Незакрытое решение владельца
@@ -52,7 +52,7 @@ NSIS hooks не заменяют реальный Windows build/install/runtime-
 6. Инструкция и release checks обновлены только после полного прогона; неподписанный
    installer и ограничения поддержки явно указаны.
 
-См. [`adr/0016-platform-freeze-until-pmf.md`](adr/0016-platform-freeze-until-pmf.md),
-[`adr/0020-home-server-windows-experiment.md`](adr/0020-home-server-windows-experiment.md)
-и [`RELEASES.md`](RELEASES.md). Этот документ сохраняет контекст и критерии — не шаги
+См. [`adr/0016-platform-freeze-until-pmf.md`](../adr/0016-platform-freeze-until-pmf.md),
+[`adr/0020-home-server-windows-experiment.md`](../adr/0020-home-server-windows-experiment.md)
+и [`RELEASES.md`](../RELEASES.md). Этот документ сохраняет контекст и критерии — не шаги
 для пользователей.

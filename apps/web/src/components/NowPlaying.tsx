@@ -44,7 +44,8 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
       return;
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      // если поверх открыта ссылка на трек, Escape закрывает только её
+      if (event.key === 'Escape' && !shareOpen) onClose();
     };
     document.addEventListener('keydown', onKey);
     // пока полный экран открыт, страница под ним не ездит
@@ -54,7 +55,7 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = previous;
     };
-  }, [open, onClose]);
+  }, [open, onClose, shareOpen]);
 
   if (!open || !current) return null;
 
@@ -113,8 +114,8 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
         aria-hidden="true"
         style={{
           background: media?.cover
-            ? `linear-gradient(180deg, rgba(7,7,10,.45), rgba(7,7,10,.88)), url("${media.cover}")`
-            : `radial-gradient(900px 600px at 50% 0%, hsl(${hue} 60% 22%), #07070a 70%)`,
+            ? `linear-gradient(180deg, rgba(var(--bg-rgb), .45), rgba(var(--bg-rgb), .88)), url("${media.cover}")`
+            : `radial-gradient(900px 600px at 50% 0%, hsl(${hue} 60% 22%), var(--bg) 70%)`,
           backgroundSize: media?.cover ? 'cover' : undefined,
           backgroundPosition: media?.cover ? `${(progress * 100).toFixed(2)}% 50%` : undefined,
           transition: 'background-position 0.25s linear',

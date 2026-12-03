@@ -45,4 +45,4 @@
 - Windows-инсталлятор существует как неподтверждённый эксперимент (ADR-0020), а console
   workflow временно заморожен по ADR-0016. Это не отменяет отдельное требование владельца
   к Windows-службе, автозапуску и admin installer; конфликт с заморозкой остаётся открытым.
-  Нет проверенного релиза Vision Server; см. `docs/HOME-SERVER-WINDOWS.md`.
+  Нет проверенного релиза Vision Server; см. `docs/archive/HOME-SERVER-WINDOWS.md`.

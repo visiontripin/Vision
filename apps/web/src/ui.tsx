@@ -310,6 +310,25 @@ export function Cover({ track, size = 48 }: { track: Pick<Track, 'id' | 'title' 
 
 /* --------------------------- волна (canvas) ------------------------------- */
 
+/** Цвета волны берём из токенов темы (ADR-0025), а не зашиваем в canvas. */
+let waveColors: { played: string; idle: string } | null = null;
+
+function tokenColor(name: string, fallback: string): string {
+  if (typeof document === 'undefined') return fallback;
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
+function getWaveColors(): { played: string; idle: string } {
+  if (!waveColors) {
+    waveColors = {
+      played: tokenColor('--accent', '#ff6338'),
+      idle: tokenColor('--wave-idle', 'rgba(255,255,255,0.17)'),
+    };
+  }
+  return waveColors;
+}
+
 export function Waveform({
   peaks,
   progress,
@@ -381,8 +400,10 @@ export function Waveform({
       return Math.max(0.04, (prev + value * 2 + next) / 4);
     });
 
+    const colors = getWaveColors();
+
     // 1. Фоновая волна
-    ctx.fillStyle = 'rgba(255,255,255,0.17)';
+    ctx.fillStyle = colors.idle;
     for (let i = 0; i < bars; i += 1) {
       const value = smoothed[i] ?? 0.2;
       const h = Math.max(2, value * (height - (compact ? 6 : 8)));
@@ -401,7 +422,7 @@ export function Waveform({
       ctx.beginPath();
       ctx.rect(0, 0, playedX, height);
       ctx.clip();
-      ctx.fillStyle = '#ff5a1f';
+      ctx.fillStyle = colors.played;
       for (let i = 0; i < bars; i += 1) {
         const value = smoothed[i] ?? 0.2;
         const h = Math.max(2, value * (height - (compact ? 6 : 8)));
@@ -458,8 +479,13 @@ export function Waveform({
         }}
         onKeyDown={(event) => {
           if (!seekable || !onSeek) return;
-          if (event.key === 'ArrowLeft') onSeek(Math.max(0, progress - 0.02));
-          if (event.key === 'ArrowRight') onSeek(Math.min(1, progress + 0.02));
+          const step = event.shiftKey ? 0.1 : 0.02;
+          if (event.key === 'ArrowLeft') onSeek(Math.max(0, progress - step));
+          else if (event.key === 'ArrowRight') onSeek(Math.min(1, progress + step));
+          else if (event.key === 'Home') onSeek(0);
+          else if (event.key === 'End') onSeek(1);
+          else return;
+          event.preventDefault();
         }}
       />
       {timeAt && hover !== null && <span className="waveform__hover">{timeAt(hover)}</span>}

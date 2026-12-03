@@ -927,7 +927,7 @@ async function handleApi(req, res, url) {
    *
    * Обмен идёт через сервер, а не напрямую между телефонами: в мобильной сети и
    * за NAT входящее соединение к устройству не установить. Подробности —
-   * `services/api/src/library.js` и `docs/SYNC.md`.
+   * `services/api/src/library.js` и `docs/archive/SYNC.md`.
    */
   if (pathname === '/api/library' && (method === 'POST' || method === 'GET')) {
     if (method === 'GET') return json(res, 200, librarySnapshot());

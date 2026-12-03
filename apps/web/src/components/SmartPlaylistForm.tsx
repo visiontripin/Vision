@@ -245,7 +245,7 @@ export function SmartPlaylistForm({
       )}
 
       <div className="smart-form__actions">
-        <button type="submit" className="btn btn--primary" disabled={busy}>
+        <button type="submit" className="btn btn--primary" disabled={busy} aria-busy={busy}>
           {busy ? 'Сохраняю…' : submitLabel}
         </button>
         {onCancel && (

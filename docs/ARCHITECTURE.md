@@ -1,6 +1,6 @@
 # Архитектура
 
-> Описание смешивает текущий legacy one-owner API и будущий v2. Legacy API по умолчанию слушает `0.0.0.0` и использует слабый пароль; старт с сетевым bind без явно заданных credentials блокируется, но legacy API всё равно не предназначен для публичного доступа. Локальный сценарий v2 документирован отдельно в [`BETA-WINDOWS-LOCAL.md`](BETA-WINDOWS-LOCAL.md).
+> Описание относится к legacy one-owner API. Целевая архитектура v2 — [`design/ARCHITECTURE.md`](design/ARCHITECTURE.md); локальный сервер v2 — [`LOCAL-SERVER.md`](LOCAL-SERVER.md). Legacy API по умолчанию слушает `0.0.0.0` и использует слабый пароль; старт с сетевым bind без явно заданных credentials блокируется, но legacy API всё равно не предназначен для публичного доступа.
 
 ## 1. Принципы
 
@@ -106,7 +106,7 @@ shares (token TEXT PRIMARY KEY, track_id TEXT, expires_at TEXT)  -- этап 4
 
 **Статус:** замороженный эксперимент по ADR-0016; описание ниже фиксирует наличие кода, а не активную или поддерживаемую платформу.
 
-- `apps/console` — Vite + React/Tauri 2; в ветке есть экспериментальный Windows NSIS bundle. Автоматические build/release отключены; вручную проверять можно только после отдельного разрешения. Это временное состояние не отменяет открытое требование владельца к Windows-службе с автозапуском/admin installer (см. `docs/HOME-SERVER-WINDOWS.md`).
+- `apps/console` — Vite + React/Tauri 2; в ветке есть экспериментальный Windows NSIS bundle. Автоматические build/release отключены; вручную проверять можно только после отдельного разрешения. Это временное состояние не отменяет открытое требование владельца к Windows-службе с автозапуском/admin installer (см. `docs/archive/HOME-SERVER-WINDOWS.md`).
 - Windows experiment включал Node 24, API, админку, FFmpeg, WinSW и SCM hooks (`docs/adr/0020-home-server-windows-experiment.md`). Установка, ACL, автозапуск и runtime не подтверждены.
 - Серверный код может отдавать `/admin`; это не означает, что Vision v2 уже имеет рабочую multi-user админку или публичный UGC-контур.
 - Мобильный плеер остаётся клиентом внешнего API; Android-панель/embedded Node не являются активным направлением.

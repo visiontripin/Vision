@@ -12,8 +12,8 @@
     "standalone",
     "browser"
   ],
-  "background_color": "#08080b",
-  "theme_color": "#08080b",
+  "background_color": "#09090c",
+  "theme_color": "#09090c",
   "categories": [
     "music",
     "entertainment"

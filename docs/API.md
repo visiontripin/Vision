@@ -1,6 +1,6 @@
 # API v0.26.2
 
-> Этот документ описывает legacy SQLite API на порту 4000. Прямой `server.js` и production bind по умолчанию — `0.0.0.0`, а `npm start` в разработке по умолчанию ограничен `127.0.0.1`. Любой сетевой bind без явно заданных `VISION_PASSWORD` или `VISION_PASSWORD_FILE` блокируется. Не публикуйте legacy API через firewall, router или tunnel даже с паролем. Начальный изолированный v2 backend запускается отдельно (`npm run start:platform`, порт 4400), имеет свой OpenAPI на `/api/v2/openapi.json` и пока содержит только identity/catalog endpoints; он экспериментальный, ограничен локальным loopback-контуром и не готов к публичному запуску.
+> Этот документ описывает legacy SQLite API на порту 4000. Прямой `server.js` и production bind по умолчанию — `0.0.0.0`, а `npm start` в разработке по умолчанию ограничен `127.0.0.1`. Любой сетевой bind без явно заданных `VISION_PASSWORD` или `VISION_PASSWORD_FILE` блокируется. Не публикуйте legacy API через firewall, router или tunnel даже с паролем. Платформа v2 запускается отдельно (`npm run start:platform`, порт 4400) и имеет свой контракт: `GET /api/v2/openapi.json` (`services/api/src/platform/openapi.js`). Этот документ её не описывает. Платформа v2 экспериментальна и не готова к публичному запуску.
 
 Базовый URL: `http://<host>:4000`. Ответы — JSON, кроме стриминга, обложек и `/metrics`.
 
@@ -302,7 +302,7 @@ TTL задаётся `MEDIA_URL_TTL_MS` (по умолчанию 30 минут).
 
 Файлы могут лежать не на сервере, а на устройствах: сервер хранит метаданные,
 реестр реплик и выдаёт подписанные ссылки на сидов. Подробная модель —
-`docs/DISTRIBUTED.md`.
+`docs/archive/DISTRIBUTED.md`.
 
 ### GET /api/tracks/:id/download
 → `302 Location: <сид>` на подписанную ссылку `/seed/<hash>?exp&sig` (свой узел или
@@ -375,7 +375,7 @@ devices, kinds }`; `available` — `false`, если файла нет ни ло
 Реестр «что у кого есть»: устройства видят одну библиотеку в любой сети (не только
 по Wi-Fi). Метаданные — маленькие и синхронизируются раз в 20 секунд; файл
 загружается в реестр один раз и скачивается оттуда. Подробности и схема обмена —
-`docs/SYNC.md`.
+`docs/archive/SYNC.md`.
 
 Почему через сервер, а не напрямую между телефонами: в мобильной сети и за NAT
 входящее соединение к устройству установить нельзя, а телефон ещё и засыпает.
@@ -419,7 +419,7 @@ devices, kinds }`; `available` — `false`, если файла нет ни ло
 Server в этой ветке настроен как per-machine NSIS `.exe`: он упаковывает Node/API,
 админку, FFmpeg и регистрирует собственную службу `VisionServer` с автозапуском.
 Фактическая Windows-сборка, установка и запуск службы пока ожидают CI и ручной
-проверки; подробности — `docs/HOME-SERVER-WINDOWS.md`.
+проверки; подробности — `docs/archive/HOME-SERVER-WINDOWS.md`.
 
 ### GET /api/setup
 
@@ -875,7 +875,7 @@ createdAt, updatedAt`. `trackCount` — сколько треков подход
 ## Внешние источники (SoundCloud)
 
 Раздел хранит только метаданные и адрес официального встроенного плеера.
-Аудио не скачивается и не проксируется — см. `docs/CONTENT.md`.
+Аудио не скачивается и не проксируется — см. `docs/archive/CONTENT.md`.
 
 ### GET /api/external?limit=200
 → `200 [{ "id": "…", "source": "soundcloud", "permalink": "https://soundcloud.com/…",

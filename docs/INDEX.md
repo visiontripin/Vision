@@ -1,58 +1,58 @@
 # Документация Vision Audio
 
-README в корне — короткая презентация продукта. Здесь собраны продуктовые решения, инженерные инструкции и рабочие записи проекта. Техническая документация хранится в Markdown.
+Вход в документацию. README в корне — презентация продукта.
 
-Первый вход для работы: [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — ветки, PR, гейты и правила документации; [`../SECURITY.md`](../SECURITY.md) — статус безопасности и канал сообщений об уязвимостях.
+**С чего начать:** [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — как вносить изменения; [`ROADMAP.md`](ROADMAP.md) — план и статус; [`../SECURITY.md`](../SECURITY.md) — безопасность.
 
 ## Продукт и план
 
-- [`PRODUCT.md`](PRODUCT.md) — видение, персоны, продуктовые границы и защитные правила.
-- [`ALBUM-UPLOAD-V2.md`](ALBUM-UPLOAD-V2.md) — требование загрузки альбомов с общей обложкой, критерии и незакрытые решения.
-- [`ROADMAP-v2.md`](ROADMAP-v2.md) — основной scope, фазы, контракты и критерии приёмки.
-- [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) — точка остановки, оценка прогресса и следующий план.
-- [`PROJECT-NOTES.md`](PROJECT-NOTES.md) — проверенные результаты и рабочие заметки по следующему этапу.
-- [`RADIO-GRID.md`](RADIO-GRID.md) — бумажная сетка будущего радио.
-- [`research/SOUNDCLOUD-TEARDOWN.md`](research/SOUNDCLOUD-TEARDOWN.md) — исследовательский разбор продукта.
+- [`PRODUCT.md`](PRODUCT.md) — видение, персоны, продуктовые границы и non-goals.
+- [`ROADMAP.md`](ROADMAP.md) — единственная дорожная карта: фазы, следующие шаги, гейты, открытые решения.
+- [`ROLES.md`](ROLES.md) — роли, гейты и системные промпты.
+- [`ALBUM-UPLOAD-V2.md`](ALBUM-UPLOAD-V2.md) — альбомы с общей обложкой: требования и что реализовано.
+- [`RADIO-GRID.md`](RADIO-GRID.md) — бумажная сетка эфира (прототип).
+- [`research/SOUNDCLOUD-TEARDOWN.md`](research/SOUNDCLOUD-TEARDOWN.md) — разбор продукта-референса.
 
-## Разработка, архитектура и эксплуатация
+## Разработка
 
-- [`DEVELOPMENT.md`](DEVELOPMENT.md) — установка зависимостей, проверки и локальная безопасность.
-- [`ROLES.md`](ROLES.md) — роли, RACI, протокол передачи работы и системные промпты для агентов.
-- [`ARCHITECTURE.md`](ARCHITECTURE.md), [`API.md`](API.md) — текущая архитектура и API-контракты.
-- [`RUNBOOK.md`](RUNBOOK.md) — операции, окружение, миграции и резервное копирование.
-- [`AGENT-PLAYBOOK.md`](AGENT-PLAYBOOK.md) — проверенные в этой песочнице приёмы: восстановление checkout после пересоздания, сверка деревьев, тесты (PGlite), платформенный контур v2, правила ledger/документов и известные ловушки.
-- [`OWNER-CHECKLIST.md`](OWNER-CHECKLIST.md) — чеклист владельца простым языком: что сделать на своём ПК для Stack Ready (репетиции backup/restore, live Redis, observability, импортёр, подпись gate) и какие внешние гейты (юрист, бета, провайдеры) не закрываются кодом; со ссылками на подробные инструкции.
-- [`BETA-WINDOWS-LOCAL.md`](BETA-WINDOWS-LOCAL.md) — ограниченный loopback-only контур v2 для локальной проверки на Windows.
-- [`PLATFORM-OPERATIONS.md`](PLATFORM-OPERATIONS.md) — backup/restore/rollback, SQLite migration/reconciliation и локальные сигналы наблюдаемости для v2.
-- [`PLATFORM-REHEARSAL.md`](PLATFORM-REHEARSAL.md) — turnkey-инструкция owner-репетиции Stack Ready на ПК владельца (rehearsal backup/restore/rollback, live Redis, observability wiring, importer, таблица подписи); пример правил алертинга — `deploy/observability/prometheus-alerts.example.yml`.
-- [`INTERNAL-ALPHA-PLAN.md`](INTERNAL-ALPHA-PLAN.md) — поэтапный план внутренней технической alpha на одном сервере; Stack Ready и сетевой доступ пока не приняты.
-- [`DISTRIBUTED.md`](DISTRIBUTED.md), [`SYNC.md`](SYNC.md), [`CONTENT.md`](CONTENT.md) — legacy-архитектура и описание прежних клиентских сценариев; не инструкции по сетевому запуску.
-- [`IMPROVEMENTS.md`](IMPROVEMENTS.md) — legacy-бэклог существующего плеера; не roadmap платформы v2.
-- [`adr/`](adr/) — журнал архитектурных решений.
+- [`DEVELOPMENT.md`](DEVELOPMENT.md) — зависимости, проверки, секреты.
+- [`ARCHITECTURE.md`](ARCHITECTURE.md), [`API.md`](API.md) — текущая архитектура и контракт legacy API.
+- [`adr/`](adr/) — архитектурные решения; индекс и шаблон — [`adr/README.md`](adr/README.md).
+- [`design/`](design/) — целевой дизайн v2 (не текущий код); оглавление — [`design/README.md`](design/README.md).
+
+## Дизайн-программа
+
+- [`design-program/`](design-program/) — ТЗ владельца, аудит этапа A и этапы A–G для `apps/web`; решение — [ADR-0025](adr/0025-vision-hybrid-design-program.md).
+
+## Локальный сервер и эксплуатация
+
+- [`LOCAL-SERVER.md`](LOCAL-SERVER.md) — Windows-контур v2: технический, семейный и открытый режимы, флаги, лимиты, что проверено.
+- [`PLATFORM-OPERATIONS.md`](PLATFORM-OPERATIONS.md) — backup/restore/rollback, миграция SQLite, наблюдаемость, ledger приёмки.
+- [`PLATFORM-REHEARSAL.md`](PLATFORM-REHEARSAL.md) — пошаговая репетиция Stack Ready на ПК владельца.
+- [`OWNER-CHECKLIST.md`](OWNER-CHECKLIST.md) — что требуется от владельца.
+- [`RUNBOOK.md`](RUNBOOK.md) — операции legacy API; не инструкция для v2.
 
 ## Клиенты и поставка
 
-- [`ANDROID.md`](ANDROID.md), [`DESKTOP.md`](DESKTOP.md) — статус и архивные инструкции по клиентам; новые публикации требуют отдельного решения.
-- [`TERMUX.md`](TERMUX.md) — архивный статус; прежние сетевые инструкции отозваны.
-- [`RELEASES.md`](RELEASES.md), [`DOWNLOADS.md`](DOWNLOADS.md) — статус и правила публикации артефактов.
-- [`HOME-SERVER-WINDOWS.md`](HOME-SERVER-WINDOWS.md) — архивный, непроверенный эксперимент Windows Vision Server и его открытые решения.
-- READMEы приложений: [`../apps/console/README.md`](../apps/console/README.md), [`../apps/mobile/README.md`](../apps/mobile/README.md), [`../apps/desktop/README.md`](../apps/desktop/README.md).
-
-## Репозиторий и участие
-
-- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — как вносить изменения: два контура кода, ветки и PR, гейты перед merge, правила документации и секретов.
-- [`../SECURITY.md`](../SECURITY.md) — статус безопасности, приватный канал сообщений об уязвимостях, правила для контрибьюторов.
-- [`REPO-METADATA.md`](REPO-METADATA.md) — состояние метаданных и лицензии репозитория.
-- [`../index.html`](../index.html) — работающее демо плеера в одном файле (без сервера и сборки).
-- [`../main.html`](../main.html) — презентация проекта (лендинг).
+- [`ANDROID.md`](ANDROID.md), [`DESKTOP.md`](DESKTOP.md) — legacy-клиенты; desktop заморожен (ADR-0016).
+- [`RELEASES.md`](RELEASES.md), [`DOWNLOADS.md`](DOWNLOADS.md) — статус каналов и артефактов.
+- README приложений: [`../apps/console/README.md`](../apps/console/README.md), [`../apps/mobile/README.md`](../apps/mobile/README.md), [`../apps/desktop/README.md`](../apps/desktop/README.md).
 
 ## Бета, права и приватность
 
-- [`BETA-PLAN.md`](BETA-PLAN.md), [`BETA-CONSENT-TEMPLATE.md`](BETA-CONSENT-TEMPLATE.md), [`BETA-FEEDBACK-FORM.md`](BETA-FEEDBACK-FORM.md) — черновики; не приглашение и не юридически утверждённые формы.
+- [`BETA-PLAN.md`](BETA-PLAN.md), [`BETA-CONSENT-TEMPLATE.md`](BETA-CONSENT-TEMPLATE.md), [`BETA-FEEDBACK-FORM.md`](BETA-FEEDBACK-FORM.md) — черновики; не приглашение и не утверждённые формы.
+- [`INTERNAL-ALPHA-PLAN.md`](INTERNAL-ALPHA-PLAN.md) — план внутренней alpha с Windows-клиентом после Stack Ready.
 - [`legal/CONSULTATION-BRIEF.md`](legal/CONSULTATION-BRIEF.md) — вопросы для юридической консультации.
 
-## Журнал и исторические материалы
+## Репозиторий
 
-- [`WORKSPACE-RECOVERY-LOG.md`](WORKSPACE-RECOVERY-LOG.md) — сохранённое состояние активной рабочей ветки и журнал направления работ.
-- [`BRANCH-CLEANUP-AUDIT.md`](BRANCH-CLEANUP-AUDIT.md) — аудит remote refs; сам по себе не разрешает их удаление.
-- [`ROADMAP.md`](ROADMAP.md) — исторический план v1; не использовать как актуальный backlog.
+- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) — ветки, PR, проверки, правила документации.
+- [`../AGENTS.md`](../AGENTS.md) — короткие правила для агентов.
+- [`../SECURITY.md`](../SECURITY.md) — статус безопасности и канал сообщений об уязвимостях.
+- [`../CHANGELOG.md`](../CHANGELOG.md) — журнал изменений.
+- [`REPO-METADATA.md`](REPO-METADATA.md) — описание репозитория, topics, лицензия, social preview.
+- [`../index.html`](../index.html) — демо плеера в одном файле; [`../main.html`](../main.html) — презентация проекта.
+
+## Архив
+
+- [`archive/`](archive/) — история: план v1, legacy-бэклог, прежние журналы и заметки. Не инструкции для работы.
