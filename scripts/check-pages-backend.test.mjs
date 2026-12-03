@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkPagesBackend } from './check-pages-backend.mjs';
+import { checkPagesBackend, classifyPreflightFailure } from './check-pages-backend.mjs';
 
 const config = { apiOrigin: 'https://family.example.test' };
 const goodHeaders = { 'access-control-allow-origin': 'https://visiontripin.github.io', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'Authorization, Content-Type' };
@@ -33,4 +33,18 @@ test('backend errors, redirects and incorrect CORS prevent publication', async (
   ];
   for (const fetchImpl of cases) await assert.rejects(checkPagesBackend(config, { fetchImpl }), /Keep the existing Pages site/);
   await assert.rejects(checkPagesBackend({ apiOrigin: 'http://localhost' }, { fetchImpl: () => reply() }));
+});
+
+
+test('preflight diagnostics classify errors without disclosing raw error text', async () => {
+  for (const [error, expected] of [
+    [Object.assign(new Error('secret'), { cause: { code: 'ENOTFOUND' } }), 'dns'],
+    [Object.assign(new Error('secret'), { cause: { code: 'ECONNREFUSED' } }), 'connection'],
+    [Object.assign(new Error('secret'), { cause: { code: 'CERT_HAS_EXPIRED' } }), 'certificate'],
+    [Object.assign(new Error('secret'), { name: 'TimeoutError' }), 'timeout'],
+    [Object.assign(new Error('secret'), { cause: { code: 'secret' } }), 'other'],
+  ]) {
+    assert.equal(classifyPreflightFailure(error), expected);
+    await assert.rejects(checkPagesBackend(config, { fetchImpl: () => { throw error; } }), e => e.message.includes(`(${expected})`) && !e.message.includes('secret'));
+  }
 });

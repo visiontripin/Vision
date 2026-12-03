@@ -9,6 +9,16 @@ import { validateFamilyBackend } from './build-pages-family.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAGE_ORIGIN = 'https://visiontripin.github.io';
 
+// Publish only fixed classifications, not raw network errors or request URLs.
+export function classifyPreflightFailure(error) {
+  const code = error?.cause?.code;
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError' || code === 'UND_ERR_CONNECT_TIMEOUT') return 'timeout';
+  if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)) return 'dns';
+  if (['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE'].includes(code)) return 'connection';
+  if (['CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_UNTRUSTED', 'ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)) return 'certificate';
+  return 'other';
+}
+
 export async function checkPagesBackend(config, { fetchImpl = fetch, signal = AbortSignal.timeout(12000) } = {}) {
   const origin = validateFamilyBackend(config);
   if (!origin) return false;
@@ -18,14 +28,14 @@ export async function checkPagesBackend(config, { fetchImpl = fetch, signal = Ab
       method: 'OPTIONS', redirect: 'error', credentials: 'omit', signal,
       headers: { Origin: PAGE_ORIGIN, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
     });
-  } catch {
-    throw new Error('Family backend HTTPS preflight failed. Keep the existing Pages site; check the tunnel, DNS and certificate.');
+  } catch (error) {
+    throw new Error(`Family backend HTTPS preflight failed (${classifyPreflightFailure(error)}). Keep the existing Pages site; check the tunnel, DNS and certificate.`);
   }
   const methods = (response.headers.get('access-control-allow-methods') || '').split(',').map(x => x.trim().toUpperCase());
   const headers = (response.headers.get('access-control-allow-headers') || '').split(',').map(x => x.trim().toLowerCase());
   if (response.status !== 204 || response.headers.get('access-control-allow-origin') !== PAGE_ORIGIN ||
       response.headers.get('access-control-allow-credentials') === 'true' || !methods.includes('POST') || !headers.includes('content-type')) {
-    throw new Error('Family backend returned an invalid Pages preflight. Keep the existing Pages site and check the gateway.');
+    throw new Error(`Family backend returned an invalid Pages preflight (HTTP ${Number.isInteger(response.status) ? response.status : 'unknown'}). Keep the existing Pages site and check the gateway.`);
   }
   return true;
 }
