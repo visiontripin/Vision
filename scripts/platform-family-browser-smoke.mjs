@@ -120,6 +120,7 @@ try {
   const form = owner.page.locator('#upload-form');
   await form.locator('[name=title]').fill('Browser synthetic album');
   await form.locator('[name=artist]').fill(`Browser ${suffix}`);
+  await form.locator('[name=privateAlbum]').check();
   await form.locator('[name=recipient]').fill(listener.email);
   await form.locator('[name=rights]').check();
   await form.locator('[name=files]').setInputFiles([{ name: 'first.mp3', mimeType: 'audio/mpeg', buffer: audio }, { name: 'second.mp3', mimeType: 'audio/mpeg', buffer: audio }]);
@@ -184,6 +185,25 @@ try {
   await owner.page.getByText('Доступ отозван. Уже полученные данные отозвать нельзя.').first().waitFor();
   await listener.page.locator('#shared-albums button').first().click();
   await listener.page.getByText('Альбом недоступен: проверьте приглашение или попробуйте позже.').waitFor();
+  // No personal grant: owner opens the already uploaded album to all accounts.
+  await owner.page.locator('#library-panel').evaluate(element => { element.open = true; });
+  await owner.page.locator('#refresh-drafts').click();
+  await owner.page.waitForFunction(() => document.querySelector('#draft-access-form select')?.options.length > 1, null, { timeout: 10000 });
+  await owner.page.locator('#draft-access-form select').selectOption({ index: 1 });
+  await owner.page.locator('#draft-access-form [name=publishRights]').check();
+  await owner.page.locator('#make-public').click();
+  await owner.page.getByText('Альбом открыт для зарегистрированных пользователей после обработки.').waitFor();
+  await listener.page.locator('#refresh-shared').click();
+  await listener.page.locator('#shared-albums button').first().waitFor({ state: 'visible', timeout: 10000 });
+  await listener.page.locator('#shared-albums button').first().click();
+  await listener.page.locator('#play-album').waitFor({ state: 'visible', timeout: 10000 });
+  await listener.page.locator('#play-album').click();
+  await listener.page.waitForFunction(() => { const audio = document.querySelector('#audio'); return audio && !audio.paused && audio.currentTime > 0.1; }, null, { timeout: 30000 });
+  await owner.page.locator('#make-private').click();
+  await owner.page.getByText('Альбом приватный. Ранее выданные доступы остаются активными до отзыва или окончания срока.').waitFor();
+  await listener.page.locator('#shared-albums button').first().click();
+  await listener.page.getByText('Альбом недоступен: проверьте приглашение или попробуйте позже.').waitFor();
+
   assert.equal(await listener.page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   console.log(`Real Chromium (${pagesTest ? 'synthetic cross-origin Pages' : 'local'}): self-registration, two-file album, cover, consecutive playback and account access revocation passed on disposable stack.`);
 } finally {

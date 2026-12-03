@@ -30,7 +30,7 @@ test('experimental public gateway permits only scoped family routes and strips u
     assert.equal((await fetch(target + '/api/v2/auth/login', { method: 'PUT' })).status, 405);
     assert.equal((await fetch(target + '/api/v2/auth/login', { method: 'POST', headers: { origin: 'https://evil.example' }, body: '{}' })).status, 403);
     assert.equal((await fetch(target + '/api/v2/auth/login', { method: 'POST', body: 'x'.repeat(16385) })).status, 413);
-    for (const path of ['/api/v2/me/artist', '/api/v2/uploads', `/api/v2/uploads/${id}/content`, '/api/v2/album-drafts', `/api/v2/album-drafts/${id}/cover`, `/api/v2/album-drafts/${id}/access`]) assert.equal((await fetch(target + path)).status, 404, `owner route blocked: ${path}`);
+    for (const path of ['/api/v2/me/artist', '/api/v2/uploads', `/api/v2/uploads/${id}/content`, '/api/v2/album-drafts', `/api/v2/album-drafts/${id}/cover`, `/api/v2/album-drafts/${id}/access`, `/api/v2/album-drafts/${id}/audience`]) assert.equal((await fetch(target + path)).status, 404, `owner route blocked: ${path}`);
     const preflight = await fetch(`${target}/api/v2/shared-albums/${id}/cover`, { method: 'OPTIONS', headers: { origin: 'https://visiontripin.github.io', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization' } });
     assert.equal(preflight.status, 200);
     assert.equal(seen.at(-1).method, 'OPTIONS');

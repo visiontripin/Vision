@@ -58,10 +58,11 @@ describe('platform PostgreSQL schema (PGlite)', () => {
         '010_private_album_account_access.sql',
         '011_private_album_covers.sql',
         '012_family_registration_invitations.sql',
+        '013_album_audience.sql',
       ],
-      current: 12,
+      current: 13,
     });
-    assert.deepEqual(migrationResults.second, { applied: [], current: 12 });
+    assert.deepEqual(migrationResults.second, { applied: [], current: 13 });
 
     const tables = await database.query(`
       SELECT table_name FROM information_schema.tables
@@ -108,9 +109,9 @@ describe('platform PostgreSQL schema (PGlite)', () => {
     });
     await assert.rejects(
       assertPlatformSchemaCurrent(stalePool),
-      /Platform schema is at 007_tts_cost_ledger\.sql, expected 012_family_registration_invitations\.sql/,
+      /Platform schema is at 007_tts_cost_ledger\.sql, expected 013_album_audience\.sql/,
     );
-    assert.equal(await assertPlatformSchemaCurrent(database), '012_family_registration_invitations.sql');
+    assert.equal(await assertPlatformSchemaCurrent(database), '013_album_audience.sql');
   });
 
   test('migration 008 keeps one historical play_30s milestone per session before indexing', async () => {
@@ -143,7 +144,7 @@ describe('platform PostgreSQL schema (PGlite)', () => {
       `, [firstMilestone, '20000000-0000-4000-8000-000000000002', session]);
 
       const afterUpgrade = await runPlatformMigrations(upgradePool, { directory: MIGRATIONS_DIR });
-      assert.deepEqual(afterUpgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql', '010_private_album_account_access.sql', '011_private_album_covers.sql', '012_family_registration_invitations.sql']);
+      assert.deepEqual(afterUpgrade.applied, ['008_playback_sessions.sql', '009_private_album_drafts.sql', '010_private_album_account_access.sql', '011_private_album_covers.sql', '012_family_registration_invitations.sql', '013_album_audience.sql']);
       const milestones = await upgradeDb.query(`
         SELECT event_id FROM play_events WHERE session_id = $1 AND kind = 'play_30s'
       `, [session]);

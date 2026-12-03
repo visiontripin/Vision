@@ -97,13 +97,13 @@ export async function listPrivateAlbumDrafts(pool, actor, params) {
     if (!result.rows.length) throw invalid('Album cursor is no longer available.');
     anchor = result.rows[0].created_at;
   }
-  const result = await pool.query(`SELECT id, title, artist_display, created_at, updated_at
+  const result = await pool.query(`SELECT id, title, artist_display, created_at, updated_at, audience
     FROM album_drafts WHERE owner_id = $1
     AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))
     ORDER BY created_at DESC, id DESC LIMIT $4`, [actor.id, anchor, after, limit + 1]);
   const rows = result.rows.slice(0, limit);
   return {
-    items: rows.map(row => ({ id: row.id, title: row.title, artistDisplay: row.artist_display, createdAt: row.created_at, updatedAt: row.updated_at, visibility: 'private' })),
+    items: rows.map(row => ({ id: row.id, title: row.title, artistDisplay: row.artist_display, createdAt: row.created_at, updatedAt: row.updated_at, visibility: 'private', audience: row.audience })),
     nextCursor: result.rows.length > limit ? rows[rows.length - 1].id : null,
   };
 }
@@ -144,4 +144,20 @@ export async function deletePrivateAlbumDraft(pool, actor, albumId) {
 function validateDraftAccess(actor, albumId) {
   if (!actor || typeof actor.id !== 'string' || !UUID.test(actor.id)) throw new PlatformAuthError('invalid_access_token', 401, 'Authentication required.');
   if (typeof albumId !== 'string' || !UUID.test(albumId)) throw invalid('Invalid album identifier.');
+}
+
+/** Set the audience of an owned album; private is the legacy default.
+ * @param {import('pg').Pool} pool @param {{id:string}|null} actor @param {unknown} albumId
+ * @param {{audience?:unknown, rightsConfirmed?:unknown}} input */
+export async function setAlbumAudience(pool, actor, albumId, input) {
+  validateDraftAccess(actor, albumId);
+  if (!input || !['private', 'registered'].includes(String(input.audience))) throw invalid('Invalid album audience.');
+  if (input.audience === 'registered' && input.rightsConfirmed !== true) throw invalid('Confirm rights to share this album with all registered users.');
+  const result = await pool.query(`UPDATE album_drafts d SET audience = $3,
+    audience_rights_confirmed_at = CASE WHEN $3 = 'registered' THEN now() ELSE NULL END, updated_at = now()
+    WHERE d.id = $1 AND d.owner_id = $2 AND EXISTS (SELECT 1 FROM users u WHERE u.id = d.owner_id AND u.status = 'active')
+      AND ($3 = 'private' OR EXISTS (SELECT 1 FROM album_draft_covers c WHERE c.album_id = d.id AND c.owner_id = d.owner_id))
+    RETURNING audience`, [albumId, actor.id, input.audience]);
+  if (!result.rows.length) throw new PlatformAuthError('not_found', 404, 'Album or cover not found.');
+  return { audience: result.rows[0].audience };
 }

@@ -150,8 +150,8 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 200);
       assert.equal(health.body.schemaReady, true);
       assert.equal(health.body.rateLimitReady, true);
-      assert.equal(health.body.migration, '012_family_registration_invitations.sql');
-      assert.equal(health.body.requiredMigration, '012_family_registration_invitations.sql');
+      assert.equal(health.body.migration, '013_album_audience.sql');
+      assert.equal(health.body.requiredMigration, '013_album_audience.sql');
       assert.ok(health.response.headers.get('x-request-id'));
       assert.equal(health.response.headers.get('cache-control'), 'no-store');
 
@@ -248,7 +248,7 @@ describe('isolated v2 platform HTTP API', () => {
       assert.equal(health.response.status, 503);
       assert.equal(health.body.schemaReady, false);
       assert.equal(health.body.migration, '007_tts_cost_ledger.sql');
-      assert.equal(health.body.requiredMigration, '012_family_registration_invitations.sql');
+      assert.equal(health.body.requiredMigration, '013_album_audience.sql');
     });
   });
 
@@ -456,6 +456,14 @@ describe('isolated v2 platform HTTP API', () => {
       const path = `/api/v2/album-drafts/${created.body.id}`;
       assert.equal((await request(base, path, { token: other.body.accessToken })).response.status, 404);
       assert.equal((await request(base, path, { method: 'DELETE', token: other.body.accessToken })).response.status, 404);
+      const audience = `${path}/audience`;
+      assert.equal((await request(base, audience, { method: 'POST', body: { audience: 'registered', rightsConfirmed: true } })).response.status, 401);
+      assert.equal((await request(base, audience, { method: 'POST', body: { audience: 'registered' }, token: owner.body.accessToken })).response.status, 400);
+      assert.equal((await request(base, audience, { method: 'POST', body: { audience: 'registered', rightsConfirmed: true }, token: other.body.accessToken })).response.status, 404);
+      await pool.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1, 10000, 10)', [owner.body.user.id]);
+      await pool.query("INSERT INTO album_draft_covers (album_id, owner_id, content) VALUES ($1, $2, decode('ffd8ff', 'hex'))", [created.body.id, owner.body.user.id]);
+      assert.equal((await request(base, audience, { method: 'POST', body: { audience: 'registered', rightsConfirmed: true }, token: owner.body.accessToken })).body.audience, 'registered');
+      assert.equal((await request(base, audience, { method: 'POST', body: { audience: 'private' }, token: owner.body.accessToken })).body.audience, 'private');
       const read = await request(base, path, { token: owner.body.accessToken });
       assert.deepEqual(read.body.tracks.map(track => [track.id, track.position]), [[second, 1], [first, 2]]);
       assert.equal((await request(base, '/api/v2/album-drafts', { method: 'POST', body, token: owner.body.accessToken })).response.status, 409);

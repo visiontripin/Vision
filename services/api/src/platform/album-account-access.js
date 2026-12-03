@@ -1,5 +1,5 @@
 // @ts-check
-// Experimental named-account album grants; deployment remains disabled.
+// Registered-audience albums and optional named-account private grants.
 import { PlatformAuthError, normalizeEmail } from './auth-crypto.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -89,17 +89,19 @@ export const SHARED_ALBUM_QUERY = `
           WHERE tv.track_id = t.id AND tv.codec IN ('aac', 'opus') AND m.lifecycle_state = 'quarantine')
       ) AS all_ready
     FROM album_drafts d
-    JOIN album_draft_account_grants g ON g.album_id = d.id AND g.owner_id = d.owner_id
-    JOIN users recipient ON recipient.id = g.recipient_id AND recipient.status = 'active'
+    JOIN users recipient ON recipient.id = $2 AND recipient.status = 'active'
     JOIN users owner ON owner.id = d.owner_id AND owner.status = 'active'
     JOIN album_draft_tracks dt ON dt.album_id = d.id AND dt.owner_id = d.owner_id
     JOIN tracks t ON t.id = dt.track_id AND t.owner_id = dt.owner_id
-    WHERE d.id = $1 AND g.recipient_id = $2 AND g.revoked_at IS NULL AND g.expires_at > now()
+    WHERE d.id = $1 AND (d.audience = 'registered' OR EXISTS (
+      SELECT 1 FROM album_draft_account_grants g WHERE g.album_id = d.id AND g.owner_id = d.owner_id
+        AND g.recipient_id = recipient.id AND g.revoked_at IS NULL AND g.expires_at > now()
+    ))
     GROUP BY d.id
   `;
 
 /**
- * List only albums the active listener can open now, using exactly the same
+ * List only registered-audience or granted albums the active listener can open now, using exactly the same
  * readiness/rights checks as direct access. Cursor order is stable UUID order.
  * @param {import('pg').Pool} pool @param {{id:string}|null} actor @param {URLSearchParams} params
  */
@@ -111,12 +113,11 @@ export async function listAccountSharedAlbums(pool, actor, params) {
   const limit = rawLimit === null ? 50 : Number(rawLimit);
   const after = params.get('after');
   if (after !== null && !validId(after)) throw invalid('Invalid album cursor.');
-  const shared = SHARED_ALBUM_QUERY.replace('WHERE d.id = $1 AND g.recipient_id = $2', 'WHERE d.id = granted.album_id AND g.recipient_id = $1');
-  const result = await pool.query(`SELECT s.id, s.title, s.artist_display FROM album_draft_account_grants granted
+  const shared = SHARED_ALBUM_QUERY.replace('WHERE d.id = $1', 'WHERE d.id = candidate.id').replace('recipient.id = $2', 'recipient.id = $1');
+  const result = await pool.query(`SELECT s.id, s.title, s.artist_display FROM album_drafts candidate
     CROSS JOIN LATERAL (${shared}) s
-    WHERE granted.recipient_id = $1 AND granted.revoked_at IS NULL AND granted.expires_at > now()
-      AND ($2::uuid IS NULL OR granted.album_id > $2::uuid) AND s.all_ready
-    ORDER BY granted.album_id LIMIT $3`, [actor.id, after, limit + 1]);
+    WHERE ($2::uuid IS NULL OR candidate.id > $2::uuid) AND s.all_ready
+    ORDER BY candidate.id LIMIT $3`, [actor.id, after, limit + 1]);
   const rows = result.rows.slice(0, limit);
   return { items: rows.map(row => ({ id: row.id, title: row.title, artistDisplay: row.artist_display })), nextCursor: result.rows.length > limit ? rows[rows.length - 1].id : null };
 }

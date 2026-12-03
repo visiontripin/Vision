@@ -378,6 +378,10 @@ export const PLATFORM_OPENAPI = {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       get: { operationId: 'getAccountSharedAlbumCover', security: [{ bearerAuth: [] }], description: 'Experimental and disabled by default. Returns cover only for a granted account while the entire album is eligible.', responses: { 200: { description: 'Private JPEG.', content: { 'image/jpeg': { schema: { type: 'string', format: 'binary' } } } }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled or cover unavailable.' } } },
     },
+    '/api/v2/album-drafts/{id}/audience': {
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+      post: { operationId: 'setAlbumAudience', security: [{ bearerAuth: [] }], description: 'Owner sets an album private or available to registered users. Registered audience requires a cover and explicit rights confirmation. Existing grants persist when returning to private.', requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, required: ['audience'], properties: { audience: { type: 'string', enum: ['private', 'registered'] }, rightsConfirmed: { type: 'boolean' } } } } } }, responses: { 200: { description: 'Audience updated.', content: { 'application/json': { schema: { type: 'object', required: ['audience'], properties: { audience: { type: 'string', enum: ['private', 'registered'] } } } } } }, 400: { description: 'Invalid input or rights not confirmed.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Album or cover unavailable.' } } },
+    },
     '/api/v2/album-drafts/{id}/access': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
       post: {
@@ -402,7 +406,7 @@ export const PLATFORM_OPENAPI = {
       },
     },
     '/api/v2/shared-albums': {
-      get: { operationId: 'listAccountSharedAlbums', security: [{ bearerAuth: [] }], description: 'Experimental, disabled by default. Lists only albums with active grants and all tracks ready and eligible.', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } }, { name: 'after', in: 'query', schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Private account-scoped album page.' }, 400: { description: 'Invalid list parameters.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled.' } } },
+      get: { operationId: 'listAccountSharedAlbums', security: [{ bearerAuth: [] }], description: 'Experimental, disabled by default. Lists registered-audience albums and privately granted albums whose tracks are ready and eligible.', parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } }, { name: 'after', in: 'query', schema: { type: 'string', format: 'uuid' } }], responses: { 200: { description: 'Private account-scoped album page.' }, 400: { description: 'Invalid list parameters.' }, 401: { description: 'Authentication required.' }, 404: { description: 'Feature disabled.' } } },
     },
     '/api/v2/shared-albums/{id}': {
       parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
@@ -522,7 +526,7 @@ export const PLATFORM_OPENAPI = {
       AccountSharedAlbum: { type: 'object', required: ['id', 'title', 'artistDisplay', 'tracks'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, tracks: { type: 'array', items: { type: 'object', required: ['id', 'position', 'title'], properties: { id: { type: 'string', format: 'uuid' }, position: { type: 'integer' }, title: { type: 'string' } } } } } },
       AlbumDraftPage: {
         type: 'object', required: ['items', 'nextCursor'], properties: {
-          items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' } } } },
+          items: { type: 'array', items: { type: 'object', required: ['id', 'title', 'artistDisplay', 'createdAt', 'updatedAt', 'visibility', 'audience'], properties: { id: { type: 'string', format: 'uuid' }, title: { type: 'string' }, artistDisplay: { type: 'string' }, createdAt: { type: 'string', format: 'date-time' }, updatedAt: { type: 'string', format: 'date-time' }, visibility: { const: 'private' }, audience: { type: 'string', enum: ['private', 'registered'] } } } },
           nextCursor: { type: ['string', 'null'], format: 'uuid' },
         },
       },

@@ -19,7 +19,7 @@
     <header class="top"><span class="top-label">СЛУШАЙТЕ БЛИЖЕ <span> / </span> VISION AUDIO</span><span class="badge"><span class="dot"></span> ЧАСТНАЯ АЛЬФА</span></header>
     <section class="intro"><div class="eyebrow">ВАША МУЗЫКА</div><h1>Музыка, которой<br><em>хочется делиться.</em></h1><p>Все любимые альбомы — в одном месте.</p></section>
     <section class="card login" id="login-panel">
-      <div class="section-icon">✳</div><h2>Войти в Vision</h2><p>Войдите в свой аккаунт, чтобы открыть альбом по приглашению.</p>
+      <div class="section-icon">✳</div><h2>Войти в Vision</h2><p>Войдите в свой аккаунт, чтобы слушать музыку и открывать доступные вам альбомы.</p>
       <form id="login-form"><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль<input name="password" type="password" autocomplete="current-password" required></label><button class="primary" id="login-button" type="submit">Войти <span>↗</span></button></form>
       <details class="register-panel"><summary>Создать свой аккаунт</summary><p>Для закрытой регистрации нужен одноразовый код от администратора сервера. Каждый создаёт свой аккаунт самостоятельно.</p>
         <form id="register-form"><label>Код приглашения<input name="invitationCode" autocomplete="off" spellcheck="false" required></label><label>Имя<input name="displayName" maxlength="120" autocomplete="name" required></label><label>Электронная почта<input name="email" type="email" autocomplete="username" required></label><label>Пароль (не менее 12 символов)<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><button class="outline" id="register-button" type="submit">Создать аккаунт</button></form>
@@ -29,7 +29,7 @@
     <section class="card workspace" id="album-panel" hidden>
       <div class="workspace-head" id="profile"><div><div class="eyebrow">ВАШ ПРОФИЛЬ</div><h2>Ваша музыка</h2><p id="welcome"></p></div><button class="outline" id="logout" type="button">Выйти</button></div>
       <div class="collection-tabs" aria-label="Коллекция"><a href="#collection">Обзор</a><a href="#collection">Альбомы</a><a href="#coming">Плейлисты <small>скоро</small></a><a href="#coming">Лайки <small>скоро</small></a><a href="#coming">Подписки <small>скоро</small></a></div>
-      <section class="shared-list" id="collection"><div class="section-heading"><div><div class="eyebrow">ВАША КОЛЛЕКЦИЯ</div><h3>Доступные вам альбомы</h3></div><label class="search-label" for="album-search">Поиск в загруженном списке<input type="search" id="album-search" placeholder="Название или исполнитель" autocomplete="off"></label></div><p class="hint">Здесь появляются альбомы, к которым вам предоставили доступ и обработка которых завершена.</p><ul id="shared-albums"></ul><p id="shared-empty" class="hint">Обновляем список…</p><p id="search-empty" class="hint" hidden>Ничего не найдено в загруженном списке.</p><button class="outline" type="button" id="refresh-shared">Обновить</button> <button class="outline" type="button" id="more-shared" hidden>Показать ещё</button></section>
+      <section class="shared-list" id="collection"><div class="section-heading"><div><div class="eyebrow">ВАША КОЛЛЕКЦИЯ</div><h3>Альбомы для вас</h3></div><label class="search-label" for="album-search">Поиск в загруженном списке<input type="search" id="album-search" placeholder="Название или исполнитель" autocomplete="off"></label></div><p class="hint">Здесь появятся общие альбомы и приватные альбомы, доступ к которым вам предоставили.</p><ul id="shared-albums"></ul><p id="shared-empty" class="hint">Обновляем список…</p><p id="search-empty" class="hint" hidden>Ничего не найдено в загруженном списке.</p><button class="outline" type="button" id="refresh-shared">Обновить</button> <button class="outline" type="button" id="more-shared" hidden>Показать ещё</button></section>
       <form class="open-form" id="album-form" hidden><label for="album-id">Идентификатор альбома</label><div><input id="album-id" name="albumId" placeholder="Вставьте идентификатор или откройте ссылку" required><button class="primary" type="submit">Открыть ↗</button></div></form>
       
       <section id="album-content" class="album" hidden>
@@ -39,13 +39,13 @@
       </section>
       <details class="upload-panel" id="upload-panel">
         <summary>Загрузить альбом <span>＋</span></summary>
-        <p>Выберите файлы и обложку. Почту слушателя можно указать сейчас или предоставить доступ позже. Получатель должен сначала создать свой аккаунт.</p>
+        <p>По умолчанию альбом увидят все зарегистрированные пользователи после обработки. Можно сделать его приватным и предоставить доступ выбранным людям.</p>
         <form id="upload-form">
           <div class="form-grid"><label>Название альбома<input name="title" maxlength="300" required></label><label>Исполнитель<input name="artist" maxlength="120" required></label></div>
           <label>Аудиофайлы<input name="files" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac,.webm" multiple required></label>
           <label>Обложка (PNG, JPEG или WebP до 8 МиБ)<input name="cover" type="file" accept="image/png,image/jpeg,image/webp" required></label>
-          <label>Почта слушателя (необязательно)<input name="recipient" type="email" placeholder="name@example.com"></label>
-          <label class="confirm"><input name="rights" type="checkbox" required><span>Подтверждаю, что имею право загрузить эти записи и, если указана почта, предоставить к ним доступ слушателю.</span></label>
+          <label class="confirm"><input name="privateAlbum" type="checkbox"><span>Приватный альбом — доступ только выбранным слушателям</span></label><label id="private-recipient" hidden>Почта слушателя (необязательно)<input name="recipient" type="email" placeholder="name@example.com"></label>
+          <label class="confirm"><input name="rights" type="checkbox" required><span>Подтверждаю, что имею право загрузить записи и предоставить доступ выбранной аудитории.</span></label>
           <button class="primary" id="upload-button" type="submit">Загрузить альбом ↗</button>
         </form>
         <ol class="upload-progress" id="upload-progress"></ol><button type="button" class="outline" id="new-upload" hidden>Загрузить ещё один альбом</button>
@@ -57,13 +57,13 @@
         <form id="draft-access-form"><label>Альбом<select name="albumId" required><option value="">Обновите список</option></select></label>
           <label>Почта слушателя<input name="recipient" type="email" placeholder="name@example.com" required></label>
           <label class="confirm"><input name="rights" type="checkbox"><span>Подтверждаю право предоставить слушателю эти записи.</span></label>
-          <div><button class="primary" type="submit">Предоставить доступ на 30 дней</button> <button class="outline" type="button" id="revoke-draft">Отозвать доступ</button></div>
+          <label class="confirm"><input name="publishRights" type="checkbox"><span>Подтверждаю право открыть этот альбом всем зарегистрированным пользователям.</span></label><div><button class="outline" type="button" id="make-public">Открыть всем пользователям</button> <button class="outline" type="button" id="make-private">Сделать приватным</button></div><p class="hint">Существующие приглашения сохраняются при смене режима; их можно отозвать ниже. Уже полученные данные отозвать нельзя.</p><div><button class="primary" type="submit">Предоставить доступ на 30 дней</button> <button class="outline" type="button" id="revoke-draft">Отозвать доступ</button></div>
         </form><div id="draft-share-result" hidden><p>Ссылка для указанного аккаунта:</p><input id="draft-share-link" readonly><button type="button" class="outline" id="copy-draft-link">Скопировать ссылку</button></div>
       </details>
       <div class="account-id" hidden>Ваш ID для приглашения <code id="account-id"></code><button class="outline" type="button" id="copy-id">Скопировать</button></div>
     </section>
     <p class="status" role="status" aria-live="polite" id="status"></p>
-    <section class="coming" id="coming"><span>✧</span><div><strong>Дальше — ещё больше музыки</strong><p>Плейлисты, лайки, подписки, радио и рекомендации в разработке. Пока доступны только альбомы, которыми с вами поделились.</p></div><span class="coming-tag">СКОРО</span></section>
+    <section class="coming" id="coming"><span>✧</span><div><strong>Дальше — ещё больше музыки</strong><p>Плейлисты, лайки, подписки, радио и рекомендации в разработке. Открытые альбомы доступны всем зарегистрированным слушателям.</p></div><span class="coming-tag">СКОРО</span></section>
     <footer><span>VISION AUDIO &nbsp; / &nbsp; PRIVATE ALPHA</span><span>Слушайте ближе. ♡</span></footer>
   </main>
 </body>

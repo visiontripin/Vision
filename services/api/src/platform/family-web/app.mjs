@@ -78,7 +78,7 @@ function signOut() {
   if (uploading) { status('Дождитесь завершения текущей операции загрузки.'); return; }
   accessToken = null;
   currentUser = null; uploadState = null;
-  $('upload-form').reset();
+  $('upload-form').reset(); $('private-recipient').hidden = true;
   for (const field of $('upload-form').elements) field.disabled = false;
   $('share-result').hidden = true; $('upload-button').hidden = false; $('new-upload').hidden = true; $('upload-progress').replaceChildren();
   $('draft-access-form').reset(); $('draft-access-form').elements.albumId.replaceChildren(new Option('Обновите список', ''));
@@ -322,6 +322,9 @@ function updateProgress(state) {
 function freezeUploadForm(disabled) {
   for (const field of $('upload-form').elements) if (field.id !== 'upload-button') field.disabled = disabled;
 }
+$('upload-form').elements.privateAlbum.addEventListener('change', event => {
+  $('private-recipient').hidden = !event.currentTarget.checked;
+});
 $('upload-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (uploading || !accessToken || !currentUser) return;
@@ -330,13 +333,14 @@ $('upload-form').addEventListener('submit', async event => {
       const form = event.currentTarget;
       const title = form.elements.title.value.trim();
       const artist = form.elements.artist.value.trim();
-      const recipient = form.elements.recipient.value.trim();
+      const privateAlbum = form.elements.privateAlbum.checked;
+      const recipient = privateAlbum ? form.elements.recipient.value.trim() : '';
       const files = Array.from(form.elements.files.files);
       const cover = form.elements.cover.files[0];
       const coverType = cover?.type || ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' })[cover?.name.split('.').pop().toLowerCase()];
       if (!title || title.length > 300 || !artist || artist.length > 120 || (recipient && !EMAIL.test(recipient)) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название и исполнителя, проверьте почту, подтвердите права и выберите от 1 до 100 файлов.');
       if (!cover || cover.size < 1 || cover.size > 8 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(coverType)) throw new Error('Выберите обложку PNG, JPEG или WebP до 8 МиБ.');
-      uploadState = { title, artist, recipient, cover, coverType, coverComplete: false, items: files.map(describeFile), draft: null, draftAttempted: false };
+      uploadState = { title, artist, recipient, privateAlbum, audienceComplete: false, cover, coverType, coverComplete: false, items: files.map(describeFile), draft: null, draftAttempted: false };
       freezeUploadForm(true); updateProgress(uploadState);
     }
     const state = uploadState;
@@ -372,6 +376,11 @@ $('upload-form').addEventListener('submit', async event => {
       if (!coverResponse.ok) throw new Error(coverResponse.status === 413 ? 'Обложка превышает доступную квоту или размер.' : 'Не удалось сохранить обложку. Проверьте файл и повторите.');
       state.coverComplete = true;
     }
+    if (!state.privateAlbum && !state.audienceComplete) {
+      status('Открываем альбом зарегистрированным слушателям…');
+      await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/audience`, { method: 'POST', body: { audience: 'registered', rightsConfirmed: true } });
+      state.audienceComplete = true;
+    }
     if (state.recipient) {
       status('Предоставляем доступ…');
       await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientEmail: state.recipient, rightsConfirmed: true, durationDays: 30 } });
@@ -380,7 +389,7 @@ $('upload-form').addEventListener('submit', async event => {
       $('share-result').hidden = false;
     }
     $('upload-button').hidden = true; $('new-upload').hidden = false;
-    status(state.recipient ? 'Файлы загружены. Альбом станет доступен после обработки всех треков.' : 'Альбом загружен. После регистрации слушателя откройте «Мои загруженные альбомы» и предоставьте ему доступ.');
+    status(!state.privateAlbum ? 'Альбом открыт для зарегистрированных пользователей и появится после обработки всех треков.' : state.recipient ? 'Приватный альбом станет доступен указанному слушателю после обработки всех треков.' : 'Приватный альбом загружен. Доступ слушателю можно предоставить позже в «Мои загруженные альбомы».');
   } catch (error) {
     status(error.status === 401 ? 'Сессия истекла. Загрузка остановлена; для продолжения потребуется снова войти.' : (error.message || 'Загрузка остановлена. Попробуйте снова.'));
   } finally { uploading = false; $('upload-button').disabled = false; $('logout').disabled = false; }
@@ -388,7 +397,7 @@ $('upload-form').addEventListener('submit', async event => {
 $('new-upload').addEventListener('click', () => {
   if (uploading || !uploadState?.draft || !$('upload-button').hidden) return;
   uploadState = null;
-  $('upload-form').reset(); freezeUploadForm(false);
+  $('upload-form').reset(); $('private-recipient').hidden = true; freezeUploadForm(false);
   $('upload-progress').replaceChildren(); $('share-result').hidden = true;
   $('share-link').value = ''; $('upload-button').hidden = false; $('new-upload').hidden = true;
   status('Можно загрузить следующий альбом.');
@@ -409,7 +418,7 @@ async function loadDrafts(append = false) {
     if (!append) select.replaceChildren(new Option('Выберите альбом', ''));
     for (const album of data.items) {
       if (!UUID.test(album.id)) continue;
-      const option = document.createElement('option'); option.value = album.id; option.textContent = `${album.title} — ${album.artistDisplay}`; select.append(option);
+      const option = document.createElement('option'); option.value = album.id; option.textContent = `${album.title} — ${album.artistDisplay} · ${album.audience === 'registered' ? 'всем' : 'приватный'}`; select.append(option);
     }
     draftCursor = data.nextCursor || null; $('more-drafts').hidden = !draftCursor;
     $('draft-share-result').hidden = true;
@@ -432,6 +441,18 @@ $('draft-access-form').addEventListener('submit', async event => {
     status('Доступ предоставлен на 30 дней. Альбом откроется после обработки всех треков.');
   } catch (error) { status(error.message || 'Не удалось предоставить доступ.'); }
 });
+async function changeAlbumAudience(audience) {
+  const form = $('draft-access-form');
+  const albumId = form.elements.albumId.value;
+  if (!UUID.test(albumId)) { status('Выберите альбом.'); return; }
+  if (audience === 'registered' && !form.elements.publishRights.checked) { status('Подтвердите право открыть альбом всем зарегистрированным пользователям.'); return; }
+  try {
+    await request(`/api/v2/album-drafts/${encodeURIComponent(albumId)}/audience`, { method: 'POST', body: { audience, ...(audience === 'registered' ? { rightsConfirmed: true } : {}) } });
+    status(audience === 'registered' ? 'Альбом открыт для зарегистрированных пользователей после обработки.' : 'Альбом приватный. Ранее выданные доступы остаются активными до отзыва или окончания срока.');
+  } catch (error) { status(error.message || 'Не удалось изменить аудиторию.'); }
+}
+$('make-public').addEventListener('click', () => void changeAlbumAudience('registered'));
+$('make-private').addEventListener('click', () => void changeAlbumAudience('private'));
 $('revoke-draft').addEventListener('click', async () => {
   const form = $('draft-access-form');
   const albumId = form.elements.albumId.value, recipient = form.elements.recipient.value.trim();
