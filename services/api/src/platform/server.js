@@ -8,7 +8,7 @@ import { PlatformHttpMetrics, platformMetricRoute } from './metrics.js';
 import { PlatformAuthError, requirePlatformAuthSecret } from './auth-crypto.js';
 import { putPrivateAlbumCover, getPrivateAlbumCover, getAccountSharedAlbumCover } from './album-cover-storage.js';
 import { grantAlbumAccountAccess, revokeAlbumAccountAccess, revokeAlbumAccessByEmail, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl, getAccountSharedAlbumMediaObject } from './album-account-access.js';
-import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts } from './albums.js';
+import { createPrivateAlbumDraft, getPrivateAlbumDraft, deletePrivateAlbumDraft, listPrivateAlbumDrafts, setAlbumAudience } from './albums.js';
 import { getTrackForActor, listPublicCatalog, updateTrackMetadata } from './catalog.js';
 import {
   createRightsClaim,
@@ -294,6 +294,7 @@ async function handleRequest(req, res, context) {
     return;
   }
   const pathname = url.pathname;
+  const albumAudienceMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/audience$/.exec(pathname);
   const albumCoverMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/cover$/.exec(pathname);
   const sharedAlbumCoverMatch = /^\/api\/v2\/shared-albums\/([^/]+)\/cover$/.exec(pathname);
   const albumGrantMatch = /^\/api\/v2\/album-drafts\/([^/]+)\/access$/.exec(pathname);
@@ -316,6 +317,7 @@ async function handleRequest(req, res, context) {
   try {
     const methods = ROUTE_METHODS.get(pathname)
       || (uploadContentMatch ? ['PUT'] : undefined)
+      || (albumAudienceMatch ? ['POST'] : undefined)
       || (albumCoverMatch ? ['GET', 'PUT'] : undefined)
       || (sharedAlbumCoverMatch ? ['GET'] : undefined)
       || (albumGrantMatch ? ['POST', 'DELETE'] : undefined)
@@ -577,6 +579,14 @@ async function handleRequest(req, res, context) {
       } else if (sharedAlbumMatch) {
         sendJson(res, 200, await getAccountSharedAlbum(pool, actor, sharedAlbumMatch[1]));
       }
+      return;
+    }
+    if (albumAudienceMatch) {
+      if (!albumDraftsEnabled) throw new PlatformAuthError('not_found', 404, 'Route not found.');
+      const actor = await getCurrentUser(pool, bearerToken(req), { secret: signingKey });
+      const body = await readJson(req);
+      assertAllowedFields(body, ['audience', 'rightsConfirmed']);
+      sendJson(res, 200, await setAlbumAudience(pool, actor, albumAudienceMatch[1], body));
       return;
     }
     if (pathname === '/api/v2/album-drafts' || albumDraftMatch) {

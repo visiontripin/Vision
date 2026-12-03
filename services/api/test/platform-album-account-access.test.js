@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite-pgvector';
 import { runPlatformMigrations } from '../src/platform/migrations.js';
 import { grantAlbumAccountAccess, revokeAlbumAccountAccess, revokeAlbumAccessByEmail, getAccountSharedAlbum, listAccountSharedAlbums, createAccountSharedAlbumMediaUrl } from '../src/platform/album-account-access.js';
-import { createPrivateAlbumDraft } from '../src/platform/albums.js';
+import { createPrivateAlbumDraft, setAlbumAudience } from '../src/platform/albums.js';
 
 test('named-account album grants require rights, reject strangers, expiry, claims and unprocessed media', async () => {
   const db = new PGlite({ extensions: { vector } });
@@ -59,6 +59,29 @@ test('named-account album grants require rights, reject strangers, expiry, claim
     await assert.rejects(createAccountSharedAlbumMediaUrl(pool, listener, draft.id, owner.id, { storage }), e => e.code === 'not_found');
     const media = await createAccountSharedAlbumMediaUrl(pool, listener, draft.id, trackId, { storage });
     assert.equal(media.codec, 'aac'); assert.equal(media.expiresInSeconds, 60); assert.equal(signed.length, 1);
+
+    // Older drafts stay private; opening requires owner, cover and explicit rights.
+    await assert.rejects(setAlbumAudience(pool, stranger, draft.id, { audience: 'registered', rightsConfirmed: true }), e => e.code === 'not_found');
+    await assert.rejects(setAlbumAudience(pool, owner, draft.id, { audience: 'registered', rightsConfirmed: false }), e => e.code === 'invalid_input');
+    await assert.rejects(setAlbumAudience(pool, owner, draft.id, { audience: 'registered', rightsConfirmed: true }), e => e.code === 'not_found');
+    await pool.query('INSERT INTO user_quotas (user_id, storage_limit_bytes, monthly_upload_limit) VALUES ($1, 100000, 100)', [owner.id]);
+    await pool.query("INSERT INTO album_draft_covers (album_id, owner_id, content) VALUES ($1, $2, decode('ffd8ff', 'hex'))", [draft.id, owner.id]);
+    await setAlbumAudience(pool, owner, draft.id, { audience: 'registered', rightsConfirmed: true });
+    assert.equal((await getAccountSharedAlbum(pool, stranger, draft.id)).id, draft.id);
+    assert.deepEqual((await listAccountSharedAlbums(pool, stranger, new URLSearchParams())).items.map(item => item.id), [draft.id]);
+    await assert.rejects(getAccountSharedAlbum(pool, null, draft.id), e => e.code === 'invalid_access_token');
+    const publicMedia = await createAccountSharedAlbumMediaUrl(pool, stranger, draft.id, trackId, { storage });
+    assert.equal(publicMedia.codec, 'aac');
+    await pool.query("UPDATE users SET status='blocked' WHERE id=$1", [stranger.id]);
+    await assert.rejects(getAccountSharedAlbum(pool, stranger, draft.id), e => e.code === 'not_found');
+    await pool.query("UPDATE users SET status='active' WHERE id=$1", [stranger.id]);
+    await pool.query("INSERT INTO rights_claims (track_id, status) VALUES ($1, 'open')", [trackId]);
+    await assert.rejects(getAccountSharedAlbum(pool, stranger, draft.id), e => e.code === 'not_found');
+    await pool.query("DELETE FROM rights_claims WHERE track_id = $1", [trackId]);
+    await setAlbumAudience(pool, owner, draft.id, { audience: 'private' });
+    await assert.rejects(getAccountSharedAlbum(pool, stranger, draft.id), e => e.code === 'not_found');
+    assert.equal((await getAccountSharedAlbum(pool, listener, draft.id)).id, draft.id, 'existing private grants survive a visibility change');
+    signed.length = 1;
 
     await pool.query("INSERT INTO rights_claims (track_id, status) VALUES ($1, 'open')", [trackId]);
     assert.deepEqual((await listAccountSharedAlbums(pool, listener, new URLSearchParams())).items, [], 'claims hide albums from list');

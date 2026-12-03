@@ -46,6 +46,7 @@ function fixture({ logoutFails = false, origin = 'https://private.test', uploade
       return { ok: true, status: 200 };
     } else if (String(url).startsWith('/api/v2/uploads/') && String(url).endsWith('/complete')) data = { status: 'queued' };
     else if (url === '/api/v2/album-drafts') data = { id: albumId };
+    else if (url === `/api/v2/album-drafts/${albumId}/audience`) data = { audience: JSON.parse(options.body).audience };
     else if (url === `/api/v2/album-drafts/${albumId}/cover`) return { ok: true, status: 200 };
     else if (url === `/api/v2/shared-albums/${albumId}/cover`) return { ok: true, status: 200, headers: { get: () => 'image/jpeg' }, blob: async () => new window.Blob(['image'], { type: 'image/jpeg' }) };
     else if (url === `/api/v2/album-drafts/${albumId}/access`) data = { ok: true };
@@ -126,7 +127,7 @@ test('owner retries a failed file without re-uploading completed tracks and gran
     await login(f);
     const form = f.document.getElementById('upload-form');
     form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist';
-    form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
+    form.elements.recipient.value = 'listener@example.test'; form.elements.privateAlbum.checked = true; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' }), new f.window.File(['two'], 'two.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -194,7 +195,7 @@ test('upload respects a server rate limit and retries the same intent safely', a
     f.window.setTimeout = callback => { queueMicrotask(callback); return 1; };
     await login(f);
     const form = f.document.getElementById('upload-form');
-    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = 'listener@example.test'; form.elements.privateAlbum.checked = true; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -214,7 +215,7 @@ test('owner can recover an album, grant and revoke access after signing in again
     f.document.getElementById('refresh-drafts').click(); await tick(); await tick();
     const form = f.document.getElementById('draft-access-form');
     assert.equal(form.elements.albumId.options.length, 2);
-    assert.equal(form.elements.albumId.options[1].textContent, '<unsafe> — Artist');
+    assert.equal(form.elements.albumId.options[1].textContent, '<unsafe> — Artist · приватный');
     assert.equal(form.querySelector('unsafe'), null);
     assert.equal(f.document.getElementById('more-drafts').hidden, false);
     f.document.getElementById('more-drafts').click(); await tick(); await tick();
@@ -273,7 +274,7 @@ test('Pages album upload sends audio, cover and bearer credentials to pinned bac
   try {
     await login(f);
     const form = f.document.getElementById('upload-form');
-    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = 'listener@example.test'; form.elements.rights.checked = true;
+    form.elements.title.value = 'Album'; form.elements.artist.value = 'Artist'; form.elements.recipient.value = 'listener@example.test'; form.elements.privateAlbum.checked = true; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -391,7 +392,7 @@ test('local owner may upload privately before a listener registers and start ano
   try {
     await login(f);
     const form = f.document.getElementById('upload-form');
-    form.elements.title.value = 'Private'; form.elements.artist.value = 'Artist'; form.elements.rights.checked = true;
+    form.elements.title.value = 'Private'; form.elements.artist.value = 'Artist'; form.elements.privateAlbum.checked = true; form.elements.rights.checked = true;
     Object.defineProperty(form.elements.files, 'files', { configurable: true, value: [new f.window.File(['one'], 'one.mp3', { type: 'audio/mpeg' })] });
     Object.defineProperty(form.elements.cover, 'files', { configurable: true, value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
     form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -399,7 +400,7 @@ test('local owner may upload privately before a listener registers and start ano
     assert.ok(f.calls.some(c => c.url === `/api/v2/album-drafts/${albumId}/cover`));
     assert.ok(!f.calls.some(c => c.url === `/api/v2/album-drafts/${albumId}/access`));
     assert.equal(f.document.getElementById('share-result').hidden, true);
-    assert.match(f.document.getElementById('status').textContent, /предоставьте ему доступ/);
+    assert.match(f.document.getElementById('status').textContent, /Доступ слушателю можно предоставить позже/);
     f.document.getElementById('new-upload').click();
     assert.equal(form.elements.title.value, '');
     assert.equal(f.document.getElementById('upload-button').hidden, false);
@@ -434,5 +435,26 @@ test('album player goes forward and backward with fresh track tickets', async ()
     f.document.getElementById('previous-track').click(); await tick(); await tick();
     assert.equal(f.document.getElementById('now-playing').textContent, '<script>bad()</script>');
     assert.equal(f.calls.filter(c => c.url === `/api/v2/shared-albums/${albumId}/tracks/${trackId}/media?transport=proxy`).length, 2);
+  } finally { f.close(); }
+});
+
+
+test('default album publication explicitly opens to registered users only after cover upload', async () => {
+  const f = fixture({ uploader: true });
+  try {
+    await login(f);
+    const form = f.document.getElementById('upload-form');
+    assert.equal(form.elements.privateAlbum.checked, false);
+    form.elements.title.value = 'Open'; form.elements.artist.value = 'Artist'; form.elements.rights.checked = true;
+    Object.defineProperty(form.elements.files, 'files', { value: [new f.window.File(['one'], 'one.mp3')] });
+    Object.defineProperty(form.elements.cover, 'files', { value: [new f.window.File(['fake'], 'cover.png', { type: 'image/png' })] });
+    form.dispatchEvent(new f.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick(); await tick(); await tick();
+    const cover = f.calls.findIndex(c => c.url === `/api/v2/album-drafts/${albumId}/cover`);
+    const audience = f.calls.findIndex(c => c.url === `/api/v2/album-drafts/${albumId}/audience`);
+    assert.ok(cover >= 0 && audience > cover);
+    assert.deepEqual(JSON.parse(f.calls[audience].options.body), { audience: 'registered', rightsConfirmed: true });
+    assert.match(f.document.getElementById('status').textContent, /открыт для зарегистрированных/);
+    assert.ok(!f.calls.some(c => c.url === `/api/v2/album-drafts/${albumId}/access`));
   } finally { f.close(); }
 });

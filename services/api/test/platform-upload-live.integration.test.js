@@ -349,6 +349,7 @@ test('live services: user registration, signed upload, real ingest, moderation a
       const form = win.document.getElementById('upload-form');
       form.elements.title.value = 'UI synthetic album';
       form.elements.artist.value = `Fixture ${suffix}`;
+      form.elements.privateAlbum.checked = true;
       form.elements.recipient.value = `other-${suffix}@example.test`;
       form.elements.rights.checked = true;
       const coverPng = await sharp({ create: { width: 24, height: 24, channels: 3, background: '#123456' } }).png().toBuffer();
