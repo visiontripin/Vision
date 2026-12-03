@@ -351,3 +351,37 @@ test('family interface uses email instead of exposing account and album identifi
     assert.equal(f.document.getElementById('upload-panel').open, true);
   } finally { f.close(); }
 });
+
+test('collection search filters loaded grants and clears on sign out', async () => {
+  const f = fixture();
+  try {
+    await login(f); await tick();
+    const search = f.document.getElementById('album-search');
+    const item = f.document.querySelector('#shared-albums li');
+    assert.ok(item);
+    search.value = 'not present'; search.dispatchEvent(new f.window.Event('input'));
+    assert.equal(item.hidden, true);
+    assert.equal(f.document.getElementById('search-empty').hidden, false);
+    search.value = 'artist'; search.dispatchEvent(new f.window.Event('input'));
+    assert.equal(item.hidden, false);
+    assert.equal(f.document.getElementById('search-empty').hidden, true);
+    f.document.getElementById('logout').click();
+    assert.equal(search.value, '');
+    assert.equal(f.document.querySelector('#shared-albums li'), null);
+  } finally { f.close(); }
+});
+
+test('collection covers use authorized requests and are removed on logout', async () => {
+  const f = fixture();
+  try {
+    await login(f); await tick(); await tick();
+    const card = f.document.querySelector('#shared-albums .track');
+    assert.ok(card.querySelector('img.tile-cover'));
+    const calls = f.calls.filter(c => c.url === `/api/v2/shared-albums/${albumId}/cover`);
+    assert.ok(calls.length >= 1);
+    assert.equal(calls.at(-1).options.headers.authorization, 'Bearer access-secret');
+    assert.equal(calls.at(-1).options.credentials, 'omit');
+    f.document.getElementById('logout').click();
+    assert.equal(f.document.querySelector('#shared-albums img'), null);
+  } finally { f.close(); }
+});

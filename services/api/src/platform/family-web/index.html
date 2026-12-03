@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Vision — ваш альбом</title>
+  <title>Vision Audio — музыка рядом</title>
   <link rel="stylesheet" href="/family/style.css">
   <script type="module" src="/family/app.mjs"></script>
 </head>
@@ -12,11 +12,11 @@
   <aside class="sidebar" aria-label="Навигация">
     <a class="side-brand" href="./"><span class="brand-icon">▶</span><strong>Vision</strong>audio</a>
     <a class="side-upload" href="#upload-panel" id="nav-upload">＋ &nbsp; Загрузить</a>
-    <nav><a class="nav-active" href="#library">⌂ &nbsp; Библиотека</a><a href="#coming">✧ &nbsp; Для вас <small>скоро</small></a><a href="#coming">♫ &nbsp; Радио <small>скоро</small></a></nav>
+    <nav><a class="nav-active" href="#library">⌂ &nbsp; Главная</a><a href="#collection">▤ &nbsp; Коллекция</a><a href="#profile">◉ &nbsp; Профиль</a><a href="#coming">♫ &nbsp; Радио <small>скоро</small></a></nav>
     <div class="side-foot">VISION AUDIO<br><span>Частная альфа</span></div>
   </aside>
   <main class="shell" id="library">
-    <header class="top"><span class="top-label">Ваша музыка — рядом</span><span class="badge"><span class="dot"></span> ЧАСТНАЯ БИБЛИОТЕКА</span></header>
+    <header class="top"><span class="top-label">СЛУШАЙТЕ БЛИЖЕ <span> / </span> VISION AUDIO</span><span class="badge"><span class="dot"></span> ЧАСТНАЯ АЛЬФА</span></header>
     <section class="intro"><div class="eyebrow">ВАША МУЗЫКА</div><h1>Музыка, которой<br><em>хочется делиться.</em></h1><p>Все любимые альбомы — в одном месте.</p></section>
     <section class="card login" id="login-panel">
       <div class="section-icon">✳</div><h2>Войти в Vision</h2><p>Войдите в свой аккаунт, чтобы открыть альбом по приглашению.</p>
@@ -27,8 +27,9 @@
       <div class="privacy">⌁ &nbsp; Доступ только для приглашённых</div>
     </section>
     <section class="card workspace" id="album-panel" hidden>
-      <div class="workspace-head"><div><div class="eyebrow">ВАША БИБЛИОТЕКА</div><h2>Для вас</h2><p id="welcome"></p></div><button class="outline" id="logout" type="button">Выйти</button></div>
-      <section class="shared-list"><h3>Доступные вам альбомы</h3><p class="hint">Здесь появляются альбомы, к которым вам предоставили доступ и обработка которых завершена.</p><ul id="shared-albums"></ul><p id="shared-empty" class="hint">Обновляем список…</p><button class="outline" type="button" id="refresh-shared">Обновить</button> <button class="outline" type="button" id="more-shared" hidden>Показать ещё</button></section>
+      <div class="workspace-head" id="profile"><div><div class="eyebrow">ВАШ ПРОФИЛЬ</div><h2>Ваша музыка</h2><p id="welcome"></p></div><button class="outline" id="logout" type="button">Выйти</button></div>
+      <div class="collection-tabs" aria-label="Коллекция"><a href="#collection">Обзор</a><a href="#collection">Альбомы</a><a href="#coming">Плейлисты <small>скоро</small></a><a href="#coming">Лайки <small>скоро</small></a><a href="#coming">Подписки <small>скоро</small></a></div>
+      <section class="shared-list" id="collection"><div class="section-heading"><div><div class="eyebrow">ВАША КОЛЛЕКЦИЯ</div><h3>Доступные вам альбомы</h3></div><label class="search-label" for="album-search">Поиск в загруженном списке<input type="search" id="album-search" placeholder="Название или исполнитель" autocomplete="off"></label></div><p class="hint">Здесь появляются альбомы, к которым вам предоставили доступ и обработка которых завершена.</p><ul id="shared-albums"></ul><p id="shared-empty" class="hint">Обновляем список…</p><p id="search-empty" class="hint" hidden>Ничего не найдено в загруженном списке.</p><button class="outline" type="button" id="refresh-shared">Обновить</button> <button class="outline" type="button" id="more-shared" hidden>Показать ещё</button></section>
       <form class="open-form" id="album-form" hidden><label for="album-id">Идентификатор альбома</label><div><input id="album-id" name="albumId" placeholder="Вставьте идентификатор или откройте ссылку" required><button class="primary" type="submit">Открыть ↗</button></div></form>
       
       <section id="album-content" class="album" hidden>
@@ -62,7 +63,7 @@
       <div class="account-id" hidden>Ваш ID для приглашения <code id="account-id"></code><button class="outline" type="button" id="copy-id">Скопировать</button></div>
     </section>
     <p class="status" role="status" aria-live="polite" id="status"></p>
-    <section class="coming" id="coming"><span>✧</span><div><strong>Дальше — ещё больше музыки</strong><p>Радио и рекомендации в разработке.</p></div><span class="coming-tag">СКОРО</span></section>
+    <section class="coming" id="coming"><span>✧</span><div><strong>Дальше — ещё больше музыки</strong><p>Плейлисты, лайки, подписки, радио и рекомендации в разработке. Пока доступны только альбомы, которыми с вами поделились.</p></div><span class="coming-tag">СКОРО</span></section>
     <footer><span>VISION AUDIO &nbsp; / &nbsp; PRIVATE ALPHA</span><span>Слушайте ближе. ♡</span></footer>
   </main>
 </body>
