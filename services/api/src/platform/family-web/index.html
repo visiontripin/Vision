@@ -34,21 +34,21 @@
       
       <section id="album-content" class="album" hidden>
         <div class="cover"><div class="cover-orbit"></div><div class="cover-star">✳</div><span>ОБЛОЖКА НЕДОСТУПНА</span><img id="album-cover" alt="Обложка альбома" hidden></div>
-        <div class="album-info"><div class="eyebrow">ПРИВАТНЫЙ АЛЬБОМ</div><h2 id="album-title"></h2><p id="album-artist"></p><ol id="tracks"></ol></div>
-        <div class="player"><span id="now-playing">Выберите трек</span><audio id="audio" controls preload="none"></audio><small>Если перемотка не работает после долгой паузы, выберите трек снова.</small></div>
+        <div class="album-info"><div class="eyebrow">ПРИВАТНЫЙ АЛЬБОМ</div><h2 id="album-title"></h2><p id="album-artist"></p><button class="primary album-play" id="play-album" type="button">▶ &nbsp; Слушать альбом</button><ol id="tracks"></ol></div>
+        <div class="player"><span id="now-playing">Выберите трек</span><div class="player-skip"><button id="previous-track" type="button" aria-label="Предыдущий трек" disabled>◀◀</button><button id="next-track" type="button" aria-label="Следующий трек" disabled>▶▶</button></div><audio id="audio" controls preload="none"></audio><small>Если перемотка не работает после долгой паузы, выберите трек снова.</small></div>
       </section>
       <details class="upload-panel" id="upload-panel">
         <summary>Загрузить альбом <span>＋</span></summary>
-        <p>Выберите файлы и обложку, затем укажите почту человека, с которым хотите поделиться музыкой. Получатель должен сначала создать свой аккаунт.</p>
+        <p>Выберите файлы и обложку. Почту слушателя можно указать сейчас или предоставить доступ позже. Получатель должен сначала создать свой аккаунт.</p>
         <form id="upload-form">
           <div class="form-grid"><label>Название альбома<input name="title" maxlength="300" required></label><label>Исполнитель<input name="artist" maxlength="120" required></label></div>
           <label>Аудиофайлы<input name="files" type="file" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus,.aac,.webm" multiple required></label>
           <label>Обложка (PNG, JPEG или WebP до 8 МиБ)<input name="cover" type="file" accept="image/png,image/jpeg,image/webp" required></label>
-          <label>Почта слушателя<input name="recipient" type="email" placeholder="name@example.com" required></label>
-          <label class="confirm"><input name="rights" type="checkbox" required><span>Подтверждаю, что имею право загрузить эти записи и предоставить к ним доступ слушателю.</span></label>
-          <button class="primary" id="upload-button" type="submit">Загрузить и предоставить доступ ↗</button>
+          <label>Почта слушателя (необязательно)<input name="recipient" type="email" placeholder="name@example.com"></label>
+          <label class="confirm"><input name="rights" type="checkbox" required><span>Подтверждаю, что имею право загрузить эти записи и, если указана почта, предоставить к ним доступ слушателю.</span></label>
+          <button class="primary" id="upload-button" type="submit">Загрузить альбом ↗</button>
         </form>
-        <ol class="upload-progress" id="upload-progress"></ol>
+        <ol class="upload-progress" id="upload-progress"></ol><button type="button" class="outline" id="new-upload" hidden>Загрузить ещё один альбом</button>
         <div id="share-result" hidden><p>Ссылка для приглашённого аккаунта (альбом будет доступен после обработки всех треков):</p><input id="share-link" readonly><button type="button" class="outline" id="copy-link">Скопировать ссылку</button> <button type="button" class="outline" id="revoke-link">Отозвать доступ</button><p class="hint">Ссылка работает только с устройства, которое может безопасно подключиться к этому серверу.</p></div>
       </details>
       <details class="upload-panel" id="library-panel"><summary>Мои загруженные альбомы <span>＋</span></summary>

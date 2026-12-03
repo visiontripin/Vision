@@ -66,7 +66,7 @@ function clearAlbum() {
   const audio = $('audio');
   audio.pause(); audio.removeAttribute('src'); audio.load();
   $('album-content').hidden = true;
-  $('tracks').replaceChildren();
+  $('tracks').replaceChildren(); updateTrackControls();
   if (coverObjectUrl) { URL.revokeObjectURL(coverObjectUrl); coverObjectUrl = null; }
   $('album-cover').removeAttribute('src'); $('album-cover').hidden = true;
   $('album-title').textContent = '';
@@ -80,7 +80,7 @@ function signOut() {
   currentUser = null; uploadState = null;
   $('upload-form').reset();
   for (const field of $('upload-form').elements) field.disabled = false;
-  $('share-result').hidden = true; $('upload-button').hidden = false; $('upload-progress').replaceChildren();
+  $('share-result').hidden = true; $('upload-button').hidden = false; $('new-upload').hidden = true; $('upload-progress').replaceChildren();
   $('draft-access-form').reset(); $('draft-access-form').elements.albumId.replaceChildren(new Option('Обновите список', ''));
   $('draft-share-result').hidden = true; $('draft-share-link').value = ''; $('more-drafts').hidden = true; draftCursor = null;
   clearListCovers(); $('shared-albums').replaceChildren(); $('album-search').value = ''; $('search-empty').hidden = true; $('more-shared').hidden = true; $('shared-empty').textContent = ''; sharedCursor = null;
@@ -95,6 +95,10 @@ function signOut() {
 async function play(track) {
   const currentSelection = ++selection;
   currentTrackId = null;
+  const previousAudio = $('audio');
+  previousAudio.pause(); previousAudio.removeAttribute('src'); previousAudio.load();
+  $('now-playing').textContent = 'Выберите трек';
+  updateTrackControls();
   try {
     status('Подготавливаем трек…');
     const media = await request(`/api/v2/shared-albums/${encodeURIComponent(activeAlbum.id)}/tracks/${encodeURIComponent(track.id)}/media?transport=proxy`);
@@ -104,6 +108,7 @@ async function play(track) {
     if (!secureUrl(url) || url.username || url.password || (location.protocol === 'https:' && url.protocol !== 'https:')) throw new Error('Небезопасный адрес аудио.');
     const audio = $('audio');
     currentTrackId = track.id;
+    updateTrackControls();
     audio.src = url.href;
     $('now-playing').textContent = track.title;
     await audio.play();
@@ -136,6 +141,7 @@ async function openAlbum(id) {
       li.append(button); $('tracks').append(li);
     }
     $('album-content').hidden = false;
+    updateTrackControls();
     void loadCover(album.id, currentSelection);
     status('');
   } catch (error) {
@@ -191,7 +197,7 @@ async function loadSharedAlbums(append = false) {
       if (!UUID.test(album.id)) continue;
       const li = document.createElement('li'), button = document.createElement('button');
       button.type = 'button'; button.className = 'track'; button.textContent = `${album.title} — ${album.artistDisplay}`;
-      button.addEventListener('click', () => { $('album-id').value = album.id; void openAlbum(album.id); });
+      button.addEventListener('click', () => { $('album-id').value = album.id; void openAlbum(album.id).then(() => { if (activeAlbum?.id === album.id) $('album-content').scrollIntoView?.({ behavior: 'smooth', block: 'start' }); }); });
       li.append(button); list.append(li);
       void loadListCover(album.id, button, sessionToken, listGeneration);
     }
@@ -263,6 +269,27 @@ $('copy-id').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('account-id').textContent); status('ID аккаунта скопирован.'); }
   catch { status('Не удалось скопировать автоматически. Выделите и скопируйте ID.'); }
 });
+// Every skip obtains a new server-authorized ticket, just like clicking a row.
+function updateTrackControls() {
+  const tracks = activeAlbum?.tracks || [];
+  const index = tracks.findIndex(track => track.id === currentTrackId);
+  $('previous-track').disabled = index <= 0;
+  $('next-track').disabled = index < 0 || index >= tracks.length - 1;
+  $('play-album').disabled = !tracks.length;
+  for (const [i, button] of Array.from($('tracks').querySelectorAll('button')).entries()) {
+    if (i === index) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
+}
+$('play-album').addEventListener('click', () => { if (activeAlbum?.tracks.length) void play(activeAlbum.tracks[0]); });
+function skipTrack(offset) {
+  if (!activeAlbum || !currentTrackId) return;
+  const index = activeAlbum.tracks.findIndex(track => track.id === currentTrackId);
+  const next = index < 0 ? null : activeAlbum.tracks[index + offset];
+  if (next) void play(next);
+}
+$('previous-track').addEventListener('click', () => skipTrack(-1));
+$('next-track').addEventListener('click', () => skipTrack(1));
 $('audio').addEventListener('error', () => { if (activeAlbum) status('Аудио недоступно. Выберите трек ещё раз, чтобы обновить ссылку.'); });
 // Obtain a fresh, account-scoped ticket for each track; never reuse a media
 // URL or prefetch the next track. Revocation is checked again by the server.
@@ -270,7 +297,6 @@ $('audio').addEventListener('ended', () => {
   if (!activeAlbum || !currentTrackId) return;
   const index = activeAlbum.tracks.findIndex(track => track.id === currentTrackId);
   const next = index < 0 ? null : activeAlbum.tracks[index + 1];
-  currentTrackId = null;
   if (next) void play(next);
   else status('Альбом закончился.');
 });
@@ -308,7 +334,7 @@ $('upload-form').addEventListener('submit', async event => {
       const files = Array.from(form.elements.files.files);
       const cover = form.elements.cover.files[0];
       const coverType = cover?.type || ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' })[cover?.name.split('.').pop().toLowerCase()];
-      if (!title || title.length > 300 || !artist || artist.length > 120 || !EMAIL.test(recipient) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название, исполнителя, почту слушателя, подтвердите права и выберите от 1 до 100 файлов.');
+      if (!title || title.length > 300 || !artist || artist.length > 120 || (recipient && !EMAIL.test(recipient)) || !form.elements.rights.checked || files.length < 1 || files.length > 100) throw new Error('Укажите название и исполнителя, проверьте почту, подтвердите права и выберите от 1 до 100 файлов.');
       if (!cover || cover.size < 1 || cover.size > 8 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(coverType)) throw new Error('Выберите обложку PNG, JPEG или WebP до 8 МиБ.');
       uploadState = { title, artist, recipient, cover, coverType, coverComplete: false, items: files.map(describeFile), draft: null, draftAttempted: false };
       freezeUploadForm(true); updateProgress(uploadState);
@@ -346,16 +372,26 @@ $('upload-form').addEventListener('submit', async event => {
       if (!coverResponse.ok) throw new Error(coverResponse.status === 413 ? 'Обложка превышает доступную квоту или размер.' : 'Не удалось сохранить обложку. Проверьте файл и повторите.');
       state.coverComplete = true;
     }
-    status('Предоставляем доступ…');
-    await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientEmail: state.recipient, rightsConfirmed: true, durationDays: 30 } });
-    const link = new URL(location.pathname, location.origin); link.searchParams.set('album', state.draft.id);
-    $('share-link').value = link.href;
-    $('share-result').hidden = false;
-    $('upload-button').hidden = true;
-    status('Файлы загружены. Альбом станет доступен после обработки всех треков.');
+    if (state.recipient) {
+      status('Предоставляем доступ…');
+      await request(`/api/v2/album-drafts/${encodeURIComponent(state.draft.id)}/access`, { method: 'POST', body: { recipientEmail: state.recipient, rightsConfirmed: true, durationDays: 30 } });
+      const link = new URL(location.pathname, location.origin); link.searchParams.set('album', state.draft.id);
+      $('share-link').value = link.href;
+      $('share-result').hidden = false;
+    }
+    $('upload-button').hidden = true; $('new-upload').hidden = false;
+    status(state.recipient ? 'Файлы загружены. Альбом станет доступен после обработки всех треков.' : 'Альбом загружен. После регистрации слушателя откройте «Мои загруженные альбомы» и предоставьте ему доступ.');
   } catch (error) {
     status(error.status === 401 ? 'Сессия истекла. Загрузка остановлена; для продолжения потребуется снова войти.' : (error.message || 'Загрузка остановлена. Попробуйте снова.'));
   } finally { uploading = false; $('upload-button').disabled = false; $('logout').disabled = false; }
+});
+$('new-upload').addEventListener('click', () => {
+  if (uploading || !uploadState?.draft || !$('upload-button').hidden) return;
+  uploadState = null;
+  $('upload-form').reset(); freezeUploadForm(false);
+  $('upload-progress').replaceChildren(); $('share-result').hidden = true;
+  $('share-link').value = ''; $('upload-button').hidden = false; $('new-upload').hidden = true;
+  status('Можно загрузить следующий альбом.');
 });
 $('copy-link').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('share-link').value); status('Ссылка скопирована.'); }

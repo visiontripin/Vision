@@ -165,7 +165,7 @@ try {
   await listener.page.locator('#tracks button').first().waitFor({ state: 'visible', timeout: 10000 });
   assert.equal(await listener.page.locator('#tracks button').count(), 2);
   await listener.page.locator('#album-cover').waitFor({ state: 'visible' });
-  await listener.page.locator('#tracks button').first().click();
+  await listener.page.locator('#play-album').click();
   await listener.page.waitForFunction(() => {
     const audio = document.querySelector('#audio');
     return audio && !audio.paused && audio.currentTime > 0.1;
@@ -175,6 +175,11 @@ try {
     const audio = document.querySelector('#audio');
     return document.querySelector('#now-playing')?.textContent === 'second' && audio && !audio.paused && audio.currentTime > 0.1;
   }, null, { timeout: 30000 });
+  // Go back with a fresh ticket, then manually skip forward again.
+  await listener.page.locator('#previous-track').click();
+  await listener.page.waitForFunction(() => document.querySelector('#now-playing')?.textContent === 'first', null, { timeout: 10000 });
+  await listener.page.locator('#next-track').click();
+  await listener.page.waitForFunction(() => document.querySelector('#now-playing')?.textContent === 'second', null, { timeout: 10000 });
   await owner.page.locator('#revoke-link').click();
   await owner.page.getByText('Доступ отозван. Уже полученные данные отозвать нельзя.').first().waitFor();
   await listener.page.locator('#shared-albums button').first().click();
