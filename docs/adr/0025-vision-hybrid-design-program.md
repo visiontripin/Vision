@@ -32,7 +32,7 @@
 - `CONTRIBUTING.md`, `AGENTS.md`, `ROADMAP.md` и `ROLES.md` уточняются под программу.
 - Растёт объём работы в legacy-контуре. Если клиент v2 перейдёт на эту дизайн-систему, часть токенов и компонентов можно переиспользовать.
 - Публичные обещания не меняются: программа не делает `apps/web` публичной платформой и не отменяет гейты ADR-0021, ADR-0024.
-- `styles.css` и `pages.tsx` не растут: токены компонентов и их состояния вынесены в отдельный слой `apps/web/src/styles/components.css` (этап B3), оболочка — в `apps/web/src/styles/shell.css` (этап C), новые разделы — в отдельные файлы. Правило сторожит тест `scripts/design-tokens.test.mjs`.
+- `styles.css` и `pages.tsx` не растут: токены компонентов и их состояния вынесены в отдельный слой `apps/web/src/styles/components.css` (этап B3), оболочка — в `apps/web/src/styles/shell.css` (этап C), разделы слушателя — в `apps/web/src/styles/listener.css` и `apps/web/src/listener/` (этап D), новые разделы — в отдельные файлы. Правило сторожит тест `scripts/design-tokens.test.mjs`.
 
 ## Как проверим
 

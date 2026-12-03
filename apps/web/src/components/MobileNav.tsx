@@ -21,6 +21,7 @@ export function MobileNav({ route }: { route: string }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   const wasOpen = useRef(false);
 
   const isPrimary = (href: string) => MOBILE_PRIMARY.includes(href);
@@ -53,6 +54,14 @@ export function MobileNav({ route }: { route: string }) {
     setOpen(false);
   }, [route]);
 
+  /* На планшете чипов больше ширины экрана: активный раздел подкручиваем к центру. */
+  useEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('.mobileNav__item.is-active');
+    if (!nav || !active) return;
+    nav.scrollLeft = Math.max(0, active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2);
+  }, [route]);
+
   /* Фокус: при открытии — на кнопку закрытия, при закрытии — обратно на «Ещё». */
   useEffect(() => {
     if (open) {
@@ -80,7 +89,7 @@ export function MobileNav({ route }: { route: string }) {
 
   return (
     <>
-      <nav className="mobileNav" aria-label="Разделы">
+      <nav className="mobileNav" aria-label="Разделы" ref={navRef}>
         {primary.map((item) => link(item))}
         {secondary.map((item) => link(item, ' mobileNav__item--secondary'))}
         <button

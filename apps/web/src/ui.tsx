@@ -183,6 +183,21 @@ const ICONS = {
       <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
     </>
   ),
+  /** «Моя волна»: расходящиеся дуги над точкой — радио в эфире, а не звуковая волна. */
+  wave: (
+    <>
+      <path d="M5 11a9.5 9.5 0 0114 0" />
+      <path d="M8 14a5.5 5.5 0 018 0" />
+      <circle cx="12" cy="17.5" r="1.5" fill="currentColor" stroke="none" />
+    </>
+  ),
+  /** «Обзор»: компас — точка входа в музыку, а не «дом». */
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M15.6 8.4l-2 5.2-5.2 2 2-5.2z" />
+    </>
+  ),
   /** «Падения»: предупреждающий знак — журнал ошибок, а не раздел музыки. */
   alert: (
     <>
@@ -288,7 +303,11 @@ export function hashHue(seed: string): number {
   return h;
 }
 
-export function Cover({ track, size = 48 }: { track: Pick<Track, 'id' | 'title' | 'cover'>; size?: number }) {
+/**
+ * Обложка трека. С `size` размер задаётся в пикселях (строка списка, плеер); без
+ * него размером управляет CSS — так обложка помещается в плитки и герои.
+ */
+export function Cover({ track, size }: { track: Pick<Track, 'id' | 'title' | 'cover'>; size?: number }) {
   const [failed, setFailed] = useState(false);
   const media = useMedia(track.cover ? track.id : null);
   const hue = hashHue(track.title + track.id);
@@ -296,14 +315,14 @@ export function Cover({ track, size = 48 }: { track: Pick<Track, 'id' | 'title' 
     width: size,
     height: size,
     background: `linear-gradient(135deg, hsl(${hue} 70% 32%), hsl(${(hue + 55) % 360} 65% 18%))`,
-    fontSize: Math.max(12, size * 0.34),
+    fontSize: size === undefined ? undefined : Math.max(12, size * 0.34),
   };
 
   if (track.cover && media?.cover && !failed) {
     return (
       <img
         className="cover"
-        style={{ width: size, height: size }}
+        style={size === undefined ? undefined : { width: size, height: size }}
         src={media.cover}
         alt=""
         loading="lazy"

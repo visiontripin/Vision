@@ -10,6 +10,7 @@ import '@fontsource/dm-mono/500.css';
 import './styles.css';
 import './styles/components.css';
 import './styles/shell.css';
+import './styles/listener.css';
 
 /*
  * Отчёты о падениях (Фаза 3, H5).
