@@ -296,7 +296,9 @@ test('listener opens root and sees shared albums after login without an invitati
     await login(f);
     const buttons = f.document.querySelectorAll('#shared-albums button');
     assert.equal(buttons.length, 1);
-    assert.equal(buttons[0].textContent, '<shared> — Artist');
+    assert.equal(buttons[0].querySelector('.tile-title').textContent, '<shared>');
+    assert.equal(buttons[0].querySelector('.tile-artist').textContent, 'Artist');
+    assert.equal(buttons[0].getAttribute('aria-label'), 'Открыть альбом <shared> — Artist');
     assert.equal(f.document.querySelector('#shared-albums shared'), null);
     buttons[0].click(); await tick(); await tick();
     assert.equal(f.document.getElementById('album-title').textContent, '<img src=x onerror=alert(1)>');
