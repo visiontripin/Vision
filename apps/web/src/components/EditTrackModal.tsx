@@ -161,7 +161,7 @@ export function EditTrackModal({
             <button type="button" className="btn btn--ghost" onClick={onClose} disabled={saving}>
               Отмена
             </button>
-            <button type="submit" className="btn btn--primary" disabled={saving}>
+            <button type="submit" className="btn btn--primary" disabled={saving} aria-busy={saving}>
               {saving ? 'Сохранение…' : 'Сохранить'}
             </button>
           </div>

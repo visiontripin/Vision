@@ -55,12 +55,13 @@ export function Login() {
               autoComplete="current-password"
               placeholder="••••••"
               aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'login-error' : undefined}
             />
           </label>
 
-          {error && <div className="login__error" role="alert">{error}</div>}
+          {error && <div className="login__error" id="login-error" role="alert">{error}</div>}
 
-          <button type="submit" className="btn btn--primary btn--block btn--lg" disabled={busy || !password}>
+          <button type="submit" className="btn btn--primary btn--block btn--lg" disabled={busy || !password} aria-busy={busy}>
             {busy ? 'Проверяем…' : 'Войти в библиотеку'}
           </button>
         </form>

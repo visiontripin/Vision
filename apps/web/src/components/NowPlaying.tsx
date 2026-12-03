@@ -44,7 +44,8 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
       return;
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      // если поверх открыта ссылка на трек, Escape закрывает только её
+      if (event.key === 'Escape' && !shareOpen) onClose();
     };
     document.addEventListener('keydown', onKey);
     // пока полный экран открыт, страница под ним не ездит
@@ -54,7 +55,7 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = previous;
     };
-  }, [open, onClose]);
+  }, [open, onClose, shareOpen]);
 
   if (!open || !current) return null;
 

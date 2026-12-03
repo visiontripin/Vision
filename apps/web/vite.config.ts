@@ -21,6 +21,11 @@ export default defineConfig({
       '@vision/shared': path.resolve(dirname, '../../packages/shared/src/index.ts'),
     },
   },
+  optimizeDeps: {
+    // Пакеты шрифтов состоят только из CSS: предбандлить в них нечего, а оптимизатор
+    // зависимостей на старте dev-сервера ищет несуществующий js-файл и ругается.
+    exclude: ['@fontsource-variable/manrope', '@fontsource-variable/dm-sans', '@fontsource/dm-mono'],
+  },
   server: {
     host: '0.0.0.0',
     port: 5173,

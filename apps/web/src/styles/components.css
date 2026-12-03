@@ -1,0 +1,199 @@
+/* ================== компоненты: состояния и фокус (этап B3) ================== */
+/*
+ * Импортируется после styles.css (см. main.tsx). Здесь лежат токены компонентов
+ * и состояния, которых не было в исходной таблице: focus, hover, active,
+ * loading, disabled, invalid. Базовые правила остаются в styles.css.
+ * ADR-0025: styles.css не растёт, новые слои — отдельными файлами.
+ */
+
+:root {
+  /* размеры контролов */
+  --control-h: 40px;
+  --control-h-sm: 30px;
+  --control-h-lg: 48px;
+  --touch: 44px; /* минимальная область нажатия на сенсорных экранах */
+
+  /* RGB-составляющие состояний */
+  --accent-2-rgb: 255, 138, 61;
+  --ok-rgb: 120, 223, 189;
+  --error-rgb: 255, 107, 107;
+
+  /* тёмные чернила поверх оранжевого: 8,4:1 на #ff8a3d и 6,6:1 на #ff6338 */
+  --on-accent: #140a05;
+
+  /* карточка увеличивается не сильнее 1,03–1,06 (ТЗ, часть I, §8) */
+  --card-hover-scale: 1.03;
+}
+
+/* ---------------------------------- фокус ---------------------------------- */
+
+/* поиск в шапке: у поля внутри кольца нет, его рисует обёртка */
+.search:focus-within {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+/* громкость: кольцо вокруг узкой дорожки */
+.volume:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 5px;
+}
+
+/* --------------------------------- кнопки --------------------------------- */
+
+.btn:focus-visible,
+.iconbtn:focus-visible {
+  outline-offset: 3px;
+}
+
+/* на оранжевой кнопке оранжевое кольцо теряется — нужен светлый контур */
+.btn--primary:focus-visible {
+  outline-color: var(--text);
+}
+
+/* loading: кнопка занята, подпись остаётся видимой */
+.btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+.btn[aria-busy='true']::before {
+  content: '';
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: vision-spin 0.7s linear infinite;
+}
+
+@keyframes vision-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (pointer: coarse) {
+  .btn {
+    min-height: var(--touch);
+  }
+}
+
+/* ---------------------------------- поля ---------------------------------- */
+
+:where(input:not([type='range'], [type='checkbox'], [type='radio'], [type='file'], [type='button'], [type='submit'])):hover:not(:focus):not(:disabled),
+select:hover:not(:focus):not(:disabled) {
+  border-color: var(--line-strong);
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* invalid: подсветка ошибки не должна пропадать при фокусе */
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: rgba(var(--error-rgb), 0.7);
+}
+
+/* базовый вид многострочного поля; классы (.import__area, .share__code) его перекрывают */
+:where(textarea) {
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  transition: border-color var(--motion-button) var(--ease-out), background var(--motion-button) var(--ease-out);
+}
+
+textarea:focus {
+  border-color: rgba(var(--accent-2-rgb), 0.55);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* --------------------------------- карточки -------------------------------- */
+
+.playlist-card__art {
+  transition: transform var(--motion-card) var(--ease-out);
+}
+
+.playlist-card:hover .playlist-card__art {
+  transform: scale(1.03);
+}
+
+.playlist-card:focus-visible {
+  border-color: rgba(var(--accent-2-rgb), 0.6);
+}
+
+.playlist-card:active,
+.continue-card:active {
+  transition-duration: var(--motion-button);
+  transform: scale(0.99);
+}
+
+/* --------------------------------- очередь -------------------------------- */
+
+/* строка очереди: кнопка трека + отдельная кнопка удаления */
+.drawer__main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.drawer__row:focus-within {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* ---------------------------------- тосты --------------------------------- */
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* тон показывается не только цветом рамки */
+.toast::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.toast--ok::before {
+  background: var(--ok);
+}
+
+.toast--error::before {
+  background: var(--error);
+}
+
+/* ------------------------- скелетоны и reduced motion ---------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-row,
+  .btn[aria-busy='true']::before {
+    animation: none;
+  }
+
+  .playlist-card:hover,
+  .playlist-card:hover .playlist-card__art,
+  .continue-card:hover,
+  .continue-card:focus-visible {
+    transform: none;
+  }
+}

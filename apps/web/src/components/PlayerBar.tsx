@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatDuration, formatBytes } from '@vision/shared';
 import { api } from '../api';
 import { useLibrary } from '../state/library';
 import { usePlayer } from '../state/player';
+import { isInteractiveTarget, isTopDialog } from '../keyboard';
 import { Cover, Icon, useToast, Waveform } from '../ui';
 import { EffectsModal } from './EffectsModal';
 import { NowPlaying } from './NowPlaying';
@@ -19,9 +20,8 @@ export function PlayerBar() {
   useEffect(() => {
     if (!current) return;
     const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isInteractiveTarget(event.target)) return;
       if (event.key.toLowerCase() === 'f') setExpanded((value) => !value);
     };
     document.addEventListener('keydown', onKey);
@@ -203,13 +203,31 @@ export function PlayerBar() {
 
 export function QueueDrawer() {
   const player = usePlayer();
+  const drawerRef = useRef<HTMLElement>(null);
+  const { queueOpen, setQueueOpen } = player;
 
-  if (!player.queueOpen) return null;
+  /* Escape закрывает очередь, но только если поверх неё нет другого окна. */
+  useEffect(() => {
+    if (!queueOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && isTopDialog(drawerRef.current)) setQueueOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [queueOpen, setQueueOpen]);
+
+  if (!queueOpen) return null;
 
   return (
     <>
-      <div className="drawer__backdrop" onClick={() => player.setQueueOpen(false)} />
-      <aside className="drawer" aria-label="Очередь воспроизведения">
+      <div className="drawer__backdrop" onClick={() => setQueueOpen(false)} />
+      <aside
+        ref={drawerRef}
+        className="drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Очередь воспроизведения"
+      >
         <header className="drawer__head">
           <div>
             <h2>Очередь</h2>
@@ -225,30 +243,35 @@ export function QueueDrawer() {
           </button>
         </header>
 
-        <div className="drawer__list">
+        <div className="drawer__list" role="list">
           {player.queue.map((track, index) => {
             const isCurrent = player.current?.id === track.id;
             return (
               <div
                 key={`${track.id}-${index}`}
                 className={`drawer__row${isCurrent ? ' is-current' : ''}`}
-                onClick={() => player.playQueue(player.queue, index)}
+                role="listitem"
+                aria-current={isCurrent ? 'true' : undefined}
               >
-                <span className="drawer__num">{isCurrent ? <Icon name="play" size={12} /> : index + 1}</span>
-                <Cover track={track} size={36} />
-                <div className="drawer__meta">
-                  <span className="drawer__title">{track.title}</span>
-                  <span className="drawer__artist">{track.artist}</span>
-                </div>
-                <span className="drawer__time">{formatDuration(track.duration)}</span>
+                <button
+                  type="button"
+                  className="drawer__main"
+                  aria-label={`Играть ${track.title} — ${track.artist}`}
+                  onClick={() => player.playQueue(player.queue, index)}
+                >
+                  <span className="drawer__num">{isCurrent ? <Icon name="play" size={12} /> : index + 1}</span>
+                  <Cover track={track} size={36} />
+                  <span className="drawer__meta">
+                    <span className="drawer__title">{track.title}</span>
+                    <span className="drawer__artist">{track.artist}</span>
+                  </span>
+                  <span className="drawer__time">{formatDuration(track.duration)}</span>
+                </button>
                 <button
                   type="button"
                   className="iconbtn"
                   aria-label="Убрать из очереди"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    player.removeFromQueue(track.id);
-                  }}
+                  onClick={() => player.removeFromQueue(track.id)}
                 >
                   <Icon name="close" size={15} />
                 </button>

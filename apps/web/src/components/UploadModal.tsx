@@ -432,6 +432,7 @@ export function UploadModal({
               className="btn btn--primary"
               onClick={startUpload}
               disabled={busy || readyCount === 0}
+              aria-busy={busy}
             >
               {busy ? 'Загружаем…' : `Загрузить${readyCount > 1 ? ` (${readyCount})` : ''}`}
             </button>

@@ -479,8 +479,13 @@ export function Waveform({
         }}
         onKeyDown={(event) => {
           if (!seekable || !onSeek) return;
-          if (event.key === 'ArrowLeft') onSeek(Math.max(0, progress - 0.02));
-          if (event.key === 'ArrowRight') onSeek(Math.min(1, progress + 0.02));
+          const step = event.shiftKey ? 0.1 : 0.02;
+          if (event.key === 'ArrowLeft') onSeek(Math.max(0, progress - step));
+          else if (event.key === 'ArrowRight') onSeek(Math.min(1, progress + step));
+          else if (event.key === 'Home') onSeek(0);
+          else if (event.key === 'End') onSeek(1);
+          else return;
+          event.preventDefault();
         }}
       />
       {timeAt && hover !== null && <span className="waveform__hover">{timeAt(hover)}</span>}
