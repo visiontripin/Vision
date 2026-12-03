@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DesktopBridge } from './components/DesktopBridge';
+import { MobileNav } from './components/MobileNav';
 import { QueueDrawer, PlayerBar } from './components/PlayerBar';
 import { Sidebar } from './components/Sidebar';
 import { UploadModal } from './components/UploadModal';
+import { hasOpenDialog, isEditableTarget, isSearchCommand } from './keyboard';
 import { Login } from './Login';
 import {
   ExternalPage,
@@ -100,12 +102,25 @@ function Shell() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
   const [drawerHint, setDrawerHint] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   /** какую ссылку уже открыли: защита от повторного seek при перерендере */
   const openedLink = useRef<string | null>(null);
 
   useEffect(() => {
     if (player.current) setDrawerHint(false);
   }, [player.current]);
+
+  /* Команда поиска: `/` или Ctrl/⌘+K переводят фокус в поле из любого места. */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!isSearchCommand(event) || isEditableTarget(event.target) || hasOpenDialog()) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     const onDrop = (event: DragEvent) => {
@@ -175,10 +190,22 @@ function Shell() {
   })();
 
   return (
-    <div className="app">
+    <div className={`app${player.current ? ' app--player' : ''}`}>
+      <a
+        className="skipLink"
+        href="#main-content"
+        onClick={(event) => {
+          // хеш-роутер: меняем не адрес, а только фокус
+          event.preventDefault();
+          document.getElementById('main-content')?.focus();
+        }}
+      >
+        К содержимому
+      </a>
+
       <Sidebar route={route} onUpload={openUpload} />
 
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
         <header className="topbar">
           <a className="topbar__brand" href="#/" aria-label="Vision Audio">
             <span className="brand__mark">
@@ -190,6 +217,7 @@ function Shell() {
           <label className="search">
             <Icon name="search" size={17} />
             <input
+              ref={searchRef}
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
@@ -197,14 +225,33 @@ function Shell() {
                   window.location.hash = '#/';
                 }
               }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || hasOpenDialog()) return;
+                // Escape: сначала очистить запрос, потом увести фокус из поля
+                if (search) setSearch('');
+                else event.currentTarget.blur();
+              }}
               placeholder="Поиск по трекам, артистам, жанрам"
               aria-label="Поиск"
+              aria-keyshortcuts="/ Control+K"
               type="search"
             />
-            {search && (
-              <button type="button" className="iconbtn" aria-label="Очистить поиск" onClick={() => setSearch('')}>
+            {search ? (
+              <button
+                type="button"
+                className="iconbtn"
+                aria-label="Очистить поиск"
+                onClick={() => {
+                  setSearch('');
+                  searchRef.current?.focus();
+                }}
+              >
                 <Icon name="close" size={15} />
               </button>
+            ) : (
+              <kbd className="search__kbd" aria-hidden="true">
+                /
+              </kbd>
             )}
           </label>
 
@@ -214,15 +261,7 @@ function Shell() {
           </button>
         </header>
 
-        <nav className="mobileNav" aria-label="Разделы">
-          <a href="#/" className={route === '/' ? 'is-active' : ''}>Библиотека</a>
-          <a href="#/liked" className={route === '/liked' ? 'is-active' : ''}>Лайки</a>
-          <a href="#/playlists" className={route.startsWith('/playlists') ? 'is-active' : ''}>Плейлисты</a>
-          <a href="#/stats" className={route === '/stats' ? 'is-active' : ''}>Статистика</a>
-          <a href="#/crashes" className={route === '/crashes' ? 'is-active' : ''}>Падения</a>
-          <a href="#/external" className={route === '/external' ? 'is-active' : ''}>SoundCloud</a>
-          <a href="#/shares" className={route === '/shares' ? 'is-active' : ''}>Ссылки</a>
-        </nav>
+        <MobileNav route={route} />
 
         {error && (
           <div className={`banner${offline ? ' banner--offline' : ''}`} role={offline ? 'status' : 'alert'}>

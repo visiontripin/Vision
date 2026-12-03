@@ -82,8 +82,8 @@
   --radius-sm: 10px;
   --radius-lg: var(--radius-hero);
   --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  --sidebar: 264px; /* 236px — на этапе C вместе с оболочкой */
-  --player: 92px; /* 82px — на этапе C вместе с оболочкой */
+  --sidebar: 236px; /* ТЗ, часть I, §5.3: около 236 px */
+  --player: 82px; /* ТЗ, часть I, §5.3: около 82 px */
   color-scheme: dark;
 }
 
@@ -1830,7 +1830,7 @@ select:focus {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1099px) {
   .update-bar {
     left: 0;
     flex-wrap: wrap;
@@ -2671,7 +2671,7 @@ select:focus {
   }
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1099px) {
   .app {
     grid-template-columns: 1fr;
   }
@@ -2957,7 +2957,7 @@ select:focus {
   display: none;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1099px) {
   .player {
     height: auto;
     min-height: 74px;
@@ -3025,7 +3025,7 @@ select:focus {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 719px) {
   .continue {
     margin-bottom: 20px;
   }

@@ -14,6 +14,7 @@ const ui = readFileSync(path.join(ROOT, 'apps/web/src/ui.tsx'), 'utf8');
 const main = readFileSync(path.join(ROOT, 'apps/web/src/main.tsx'), 'utf8');
 const pkg = JSON.parse(readFileSync(path.join(ROOT, 'apps/web/package.json'), 'utf8'));
 const components = readFileSync(path.join(ROOT, 'apps/web/src/styles/components.css'), 'utf8');
+const shell = readFileSync(path.join(ROOT, 'apps/web/src/styles/shell.css'), 'utf8');
 const pages = readFileSync(path.join(ROOT, 'apps/web/src/pages.tsx'), 'utf8');
 
 const PALETTE = {
@@ -81,6 +82,26 @@ test('слой компонентов подключён после styles.css',
   const layer = main.indexOf("'./styles/components.css'");
   assert.ok(base !== -1, 'styles.css должен быть импортирован');
   assert.ok(layer > base, 'components.css должен импортироваться после styles.css');
+});
+
+test('слой оболочки подключён после слоя компонентов', () => {
+  const componentsIndex = main.indexOf("'./styles/components.css'");
+  const shellIndex = main.indexOf("'./styles/shell.css'");
+  assert.ok(componentsIndex !== -1, 'components.css должен быть импортирован');
+  assert.ok(shellIndex > componentsIndex, 'shell.css должен импортироваться после components.css');
+});
+
+test('оболочка: ширины и точки перелома из ТЗ', () => {
+  assert.match(css, /--sidebar:\s*236px\s*;/, 'сайдбар около 236 px');
+  assert.match(css, /--player:\s*82px\s*;/, 'плеер около 82 px');
+  for (const name of ['--sidebar-pad', '--content-max', '--mobile-nav-h', '--player-mobile-h', '--safe-bottom']) {
+    assert.match(shell, new RegExp(`${name}:`), `${name} не объявлен в слое оболочки`);
+  }
+  // ТЗ, часть I, §9: desktop ≥ 1100, tablet 720–1099, mobile < 720
+  assert.match(shell, /@media \(max-width: 1099px\)/, 'планшет: до 1099 px');
+  assert.match(shell, /@media \(max-width: 719px\)/, 'телефон: до 719 px');
+  assert.match(css, /@media \(max-width: 1099px\) \{\n  \.app \{/, 'старый блок оболочки перенесён на 1099 px');
+  assert.doesNotMatch(css, /@media \(max-width: 980px\) \{\n  \.app \{/, 'точка 980 px у оболочки больше не используется');
 });
 
 test('токены компонентов и состояний объявлены', () => {

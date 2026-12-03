@@ -1,0 +1,576 @@
+/* ================== оболочка: навигация, поиск, плеер, адаптив (этап C) ================== */
+/*
+ * Импортируется после styles.css и styles/components.css (см. main.tsx).
+ * Здесь только оболочка: сайдбар с группами, шапка с командой поиска, постоянный
+ * плеер и точки перелома 1100 / 720 px (ТЗ, часть I, §5.3 и §9). Базовые правила
+ * и перенос старых точек 980 → 1099 остались в styles.css; страницы переводятся
+ * на новые точки на этапах D–G. ADR-0025: styles.css не растёт.
+ */
+
+:root {
+  --sidebar-pad: 16px;
+  --content-max: 1500px;
+  --mobile-nav-h: 64px;
+  --player-mobile-h: 74px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* DM Mono без кириллицы: русские подписи разделов рисует Manrope */
+  --font-label: 'DM Mono', 'Manrope Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* --------------------------------- сайдбар -------------------------------- */
+
+.sidebar {
+  gap: 18px;
+  padding: 22px var(--sidebar-pad) 16px;
+  background: rgba(var(--sidebar-rgb), 0.9);
+  /* при невысоком окне сайдбар прокручивается целиком: футер не обрезается */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.nav {
+  gap: 14px;
+}
+
+.nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav__title {
+  padding: 0 12px 5px;
+  font-family: var(--font-label);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.nav__link {
+  height: 40px;
+  border-radius: var(--radius-control);
+}
+
+.nav__link.is-active::before {
+  left: calc(-1 * var(--sidebar-pad));
+}
+
+/* ----------------------------- шапка и контент ---------------------------- */
+
+/* На широком экране контент ограничен 1500 px и центрируется; шапка выравнивается
+   по той же сетке через симметричные поля. */
+.topbar {
+  padding-inline: max(30px, calc((100% - var(--content-max)) / 2));
+}
+
+.content {
+  width: 100%;
+  max-width: var(--content-max);
+  margin-inline: auto;
+}
+
+/* Ссылка «К содержимому»: видна только с клавиатуры. */
+.skipLink {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  transform: translateY(-220%);
+  transition: transform var(--motion-button) var(--ease-out);
+}
+
+.skipLink:focus {
+  transform: none;
+}
+
+.search {
+  height: var(--control-h);
+  border-radius: var(--radius-control);
+  /* поле сжимается вместе с шапкой: на узком экране оно не выталкивает кнопку */
+  min-width: 0;
+}
+
+.search input {
+  min-width: 0;
+}
+
+/* Подсказка клавиши команды поиска: пропадает, когда поле в фокусе. */
+.search__kbd {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.search:focus-within .search__kbd {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .search__kbd {
+    display: none;
+  }
+}
+
+/* ---------------------------------- плеер --------------------------------- */
+
+/* Строка состояния занимает место артиста: загрузка, буферизация, ошибка. */
+.player__status {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player__status:empty {
+  display: none;
+}
+
+.player__meta.has-status .player__artist {
+  display: none;
+}
+
+.player__status--error {
+  color: var(--error);
+}
+
+/* Повтор загрузки занимает место лайка: трек, который не загрузился, лайкать нечего. */
+.player__retry {
+  color: var(--error);
+}
+
+.player__retry:hover {
+  color: var(--text);
+  background: rgba(var(--error-rgb), 0.12);
+}
+
+/* Индикатор загрузки и буферизации на кнопке воспроизведения. `position: relative`
+   — только у кнопки: у самой панели его быть не должно (см. комментарий к .player). */
+.playbtn {
+  position: relative;
+}
+
+.playbtn.is-busy svg {
+  opacity: 0.45;
+}
+
+.playbtn.is-busy::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid rgba(var(--accent-rgb), 0.65);
+  border-top-color: transparent;
+  animation: vision-spin 0.8s linear infinite;
+}
+
+/* ----------------------------- лист «Ещё» -------------------------------- */
+
+.moreSheet {
+  position: fixed;
+  inset: 0;
+  z-index: 72; /* выше модальных окон (70): лист открывается с нижней панели */
+  display: flex;
+  align-items: flex-end;
+}
+
+.moreSheet__backdrop {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(2px);
+  cursor: pointer;
+  animation: fade-in var(--motion-drawer) var(--ease-out) both;
+}
+
+.moreSheet__panel {
+  position: relative;
+  width: 100%;
+  max-height: min(82vh, 560px);
+  overflow-y: auto;
+  padding: 10px 16px calc(18px + var(--safe-bottom));
+  border-top: 1px solid var(--line-strong);
+  border-radius: var(--radius-hero) var(--radius-hero) 0 0;
+  background: var(--panel-2);
+  box-shadow: 0 -30px 60px rgba(0, 0, 0, 0.5);
+  animation: sheet-up var(--motion-drawer) var(--ease-out) both;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.moreSheet__grab {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.moreSheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.moreSheet__head h2 {
+  font-size: var(--text-h3);
+  font-weight: 700;
+}
+
+.moreSheet__title {
+  padding: 10px 12px 6px;
+  font-family: var(--font-label);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.moreSheet__list {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.moreSheet__link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.moreSheet__link:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.moreSheet__link.is-active {
+  color: var(--text);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.moreSheet .btn {
+  margin-top: 8px;
+}
+
+/* ------------------------------ планшет 720–1099 -------------------------- */
+
+@media (max-width: 1099px) {
+  /* Компактный плеер: кнопка очереди остаётся под рукой. */
+  .player {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .player__right {
+    display: flex;
+  }
+
+  .player__right > :not(.player__btn--queue) {
+    display: none;
+  }
+
+  /* Чипы всех разделов под шапкой; кнопка «Ещё» на планшете не нужна. */
+  .mobileNav .mobileNav__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 7px 13px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    flex: none;
+    cursor: pointer;
+  }
+
+  .mobileNav .mobileNav__item.is-active {
+    color: var(--on-accent);
+    background: linear-gradient(140deg, var(--accent-2), var(--accent));
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  .mobileNav .mobileNav__more {
+    display: none;
+  }
+}
+
+/* -------------------------------- телефон <720 ---------------------------- */
+
+@media (max-width: 719px) {
+  .topbar {
+    height: auto;
+    min-height: 60px;
+    padding: calc(8px + var(--safe-top)) 14px 8px;
+    gap: 10px;
+  }
+
+  .search {
+    height: var(--touch);
+    max-width: none;
+  }
+
+  .search__kbd {
+    display: none;
+  }
+
+  /* На телефоне место в шапке отдано поиску: от бренда остаётся знак. */
+  .topbar__brand strong {
+    display: none;
+  }
+
+  .topbar .iconbtn {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  /* «Загрузить» на телефоне — иконка 44×44. */
+  .topbar__upload {
+    flex: none;
+    width: var(--touch);
+    height: var(--touch);
+    min-height: var(--touch);
+    padding: 0;
+  }
+
+  .topbar__upload span {
+    display: none;
+  }
+
+  /* Нижняя панель разделов: четыре главных раздела и «Ещё». */
+  .mobileNav {
+    position: fixed;
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 48;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 2px;
+    height: calc(var(--mobile-nav-h) + var(--safe-bottom));
+    padding: 6px 6px calc(6px + var(--safe-bottom));
+    border-bottom: none;
+    border-top: 1px solid var(--line);
+    background: rgba(var(--sidebar-rgb), 0.94);
+    backdrop-filter: blur(20px);
+    overflow: visible;
+  }
+
+  .mobileNav .mobileNav__item {
+    display: grid;
+    grid-template-rows: 22px auto;
+    place-items: center;
+    align-content: center;
+    gap: 3px;
+    min-height: 0;
+    padding: 4px 2px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--muted);
+    font-size: clamp(10px, 2.9vw, 11.5px);
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  .mobileNav .mobileNav__item span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobileNav .mobileNav__item.is-active {
+    color: var(--accent);
+    background: rgba(var(--accent-rgb), 0.12);
+  }
+
+  .mobileNav .mobileNav__item.mobileNav__item--secondary {
+    display: none;
+  }
+
+  /* Контент не прячется за нижней панелью и мини-плеером. */
+  .content {
+    padding: 16px 14px calc(var(--mobile-nav-h) + var(--safe-bottom) + 24px);
+  }
+
+  .content--player {
+    padding-bottom: calc(var(--mobile-nav-h) + var(--player-mobile-h) + var(--safe-bottom) + 24px);
+  }
+
+  /* Мини-плеер стоит над нижней панелью. */
+  .player {
+    left: 0;
+    bottom: calc(var(--mobile-nav-h) + var(--safe-bottom));
+    height: var(--player-mobile-h);
+    min-height: var(--player-mobile-h);
+    padding: 0 12px;
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .player__right {
+    display: none;
+  }
+
+  .player__like,
+  .player__retry,
+  .player__center .iconbtn {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  .playbtn {
+    width: 48px;
+    height: 48px;
+  }
+
+  /* Ползунок перемотки: 24 px по высоте (минимум WCAG 2.5.8); крупная волна —
+     в полноэкранном плеере. */
+  .player__mobileSeek {
+    top: -12px;
+    height: 24px;
+  }
+
+  .player__now {
+    margin-left: -6px;
+    padding: 4px 6px;
+  }
+
+  /* Обложка 44 px: у картинки и у заглушки с буквой своё выравнивание. */
+  .player__now img.cover {
+    display: block;
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .player__now .cover--fallback {
+    display: grid;
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .toasts {
+    bottom: calc(var(--mobile-nav-h) + var(--safe-bottom) + 16px);
+  }
+
+  .app--player .toasts {
+    bottom: calc(var(--mobile-nav-h) + var(--player-mobile-h) + var(--safe-bottom) + 16px);
+  }
+
+  .update-bar {
+    bottom: calc(var(--mobile-nav-h) + var(--safe-bottom));
+  }
+
+  .app--player .update-bar {
+    bottom: calc(var(--mobile-nav-h) + var(--player-mobile-h) + var(--safe-bottom));
+  }
+}
+
+/* Совсем узкие экраны: обложка в мини-плеере уступает место названию,
+   знак бренда — поиску. */
+@media (max-width: 339px) {
+  .player__now img.cover,
+  .player__now .cover--fallback {
+    display: none;
+  }
+
+  .topbar__brand {
+    display: none;
+  }
+}
+
+/* ----------------------------- сенсорные экраны --------------------------- */
+
+/* Области нажатия оболочки — не меньше 44×44 px (ТЗ, часть I, §9). Блок стоит
+   после точек перелома: на сенсорном планшете он должен перекрывать высоту чипов. */
+@media (pointer: coarse) {
+  .topbar .iconbtn,
+  .player .iconbtn,
+  .banner .iconbtn,
+  .sidebar__add {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  .search,
+  .nav__link,
+  .sidebar__logout {
+    height: var(--touch);
+  }
+
+  .mobileNav .mobileNav__item {
+    min-height: var(--touch);
+  }
+}
+
+/* --------------------------- reduced motion ------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .playbtn.is-busy::after {
+    animation: none;
+  }
+
+  .skipLink {
+    transition: none;
+  }
+}

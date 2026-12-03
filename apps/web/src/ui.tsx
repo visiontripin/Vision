@@ -4,7 +4,7 @@ import { useMedia } from './media';
 
 /* --------------------------------- иконки --------------------------------- */
 
-const ICONS: Record<string, ReactNode> = {
+const ICONS = {
   play: <path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none" />,
   pause: (
     <>
@@ -183,6 +183,14 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
     </>
   ),
+  /** «Падения»: предупреждающий знак — журнал ошибок, а не раздел музыки. */
+  alert: (
+    <>
+      <path d="M12 4.2l8.3 14.6H3.7z" />
+      <path d="M12 10v4.2" />
+      <path d="M12 16.7v.3" />
+    </>
+  ),
   /** Правила/настройки: три ползунка — не шестерёнка общего вида. */
   settings: (
     <>
@@ -211,7 +219,10 @@ const ICONS: Record<string, ReactNode> = {
       <line x1="17" y1="16" x2="23" y2="16" />
     </>
   ),
-};
+} satisfies Record<string, ReactNode>;
+
+/** Имена иконок — для навигации и других мест, где имя приходит из данных. */
+export type IconName = keyof typeof ICONS;
 
 export function Icon({ name, size = 20, className }: { name: string; size?: number; className?: string }) {
   return (
@@ -228,7 +239,7 @@ export function Icon({ name, size = 20, className }: { name: string; size?: numb
       aria-hidden="true"
       focusable="false"
     >
-      {ICONS[name] ?? null}
+      {ICONS[name as IconName] ?? null}
     </svg>
   );
 }

@@ -16,6 +16,29 @@ export function isInteractiveTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(INTERACTIVE) !== null;
 }
 
+/** Поле, в котором пользователь печатает: команды окна туда не отдаём. */
+const EDITABLE = 'input, textarea, select, [contenteditable="true"]';
+
+export function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(EDITABLE) !== null;
+}
+
+/**
+ * Команда поиска (этап C): физическая клавиша `/` или Ctrl/⌘+K. Смотрим `code`,
+ * а не `key`: в русской раскладке на этих клавишах другие символы, а команда
+ * должна работать в любой.
+ */
+export function isSearchCommand(event: KeyboardEvent): boolean {
+  if (event.altKey || event.shiftKey) return false;
+  if (event.code === 'Slash') return !event.metaKey && !event.ctrlKey;
+  return event.code === 'KeyK' && (event.metaKey || event.ctrlKey);
+}
+
+/** Открыто ли модальное окно: тогда клавиатура принадлежит ему. */
+export function hasOpenDialog(): boolean {
+  return document.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 /**
  * Escape закрывает только верхнее окно. Все модальные окна приложения закрываются
  * по Escape сами, поэтому окно, которое открыто последним, — единственное в

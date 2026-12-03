@@ -6,6 +6,7 @@ import { api } from '../api';
 import { ensureMedia, getMedia, invalidateMedia } from '../media';
 import { offlinePlayable } from '../offline';
 import { isInteractiveTarget } from '../keyboard';
+import { derivePlayerStatus, type PlayerStatus } from '../player-status';
 import { useLibrary } from './library';
 import {
   DEFAULT_EFFECTS_STATE,
@@ -40,6 +41,12 @@ type PlayerValue = {
   shuffle: boolean;
   repeat: RepeatMode;
   queueOpen: boolean;
+  /** Состояние плеера для интерфейса (ТЗ, часть I, §7). */
+  status: PlayerStatus;
+  /** Текст ошибки загрузки текущего трека, если она есть. */
+  error: string | null;
+  /** Повторить загрузку текущего трека: заново подписать ссылку и перезапустить. */
+  retry: () => void;
   play: (track: Track, list?: Track[]) => void;
   /** Воспроизведение с сохранённой позиции — для «Продолжить слушать». */
   playAt: (track: Track, list: Track[] | undefined, position: number) => void;
@@ -96,9 +103,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('off');
   const [queueOpen, setQueueOpen] = useState(false);
+  /* Факты от аудиоэлемента, из которых складывается статус (см. player-status.ts). */
+  const [loading, setLoading] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** Растёт при ручном повторе: эффект смены трека отрабатывает ещё раз. */
+  const [reloadTick, setReloadTick] = useState(0);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playingRef = useRef(playing);
+  const currentIdRef = useRef<string | null>(null);
   const pendingSeek = useRef(0);
   const counted = useRef(new Set<string>());
   const restored = useRef(false);
@@ -110,6 +124,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const currentId = current?.id ?? null;
 
   playingRef.current = playing;
+  currentIdRef.current = currentId;
 
   /* ---- единственный аудио-элемент на приложение ---- */
   useEffect(() => {
@@ -132,36 +147,69 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         pendingSeek.current = 0;
       }
       onDuration();
+      setLoading(false);
     };
-    const onEnded = () => endedRef.current();
+    /** Ошибка источника: показываем её, только если это всё ещё текущий трек. */
+    const fail = (id: string, message: string) => {
+      if (currentIdRef.current && id !== currentIdRef.current) return;
+      setError(message);
+      setLoading(false);
+      setBuffering(false);
+      setPlaying(false);
+    };
+    const onLoadStart = () => {
+      setLoading(true);
+      setError(null);
+    };
+    const onWaiting = () => setBuffering(true);
+    const onPlaying = () => setBuffering(false);
+    const onEnded = () => {
+      setBuffering(false);
+      endedRef.current();
+    };
     const onError = () => {
-      // подпись могла истечь (вкладка спала) — переподписываем один раз
       const id = audio.dataset.trackId;
-      if (!id || retried.current.has(id)) return;
+      if (!id) return;
+      // подпись могла истечь (вкладка спала) — переподписываем один раз
+      if (retried.current.has(id)) {
+        fail(id, 'Не удалось загрузить трек');
+        return;
+      }
       retried.current.add(id);
       invalidateMedia(id);
-      void ensureMedia([id]).then(() => {
-        const fresh = getMedia(id)?.stream;
-        if (!fresh) return;
-        const at = audio.currentTime;
-        audio.src = fresh;
-        audio.load();
-        if (at > 0) {
-          try {
-            audio.currentTime = at;
-          } catch {
-            /* noop */
+      void ensureMedia([id])
+        .then(() => {
+          const fresh = getMedia(id)?.stream;
+          if (!fresh) {
+            fail(id, 'Не удалось получить ссылку на трек');
+            return;
           }
-        }
-        if (playingRef.current) audio.play().catch(() => setPlaying(false));
-      });
+          const at = audio.currentTime;
+          audio.src = fresh;
+          audio.load();
+          if (at > 0) {
+            try {
+              audio.currentTime = at;
+            } catch {
+              /* noop */
+            }
+          }
+          if (playingRef.current) audio.play().catch(() => setPlaying(false));
+        })
+        .catch(() => fail(id, 'Не удалось загрузить трек'));
     };
     const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const onPause = () => {
+      setPlaying(false);
+      setBuffering(false);
+    };
 
     audio.addEventListener('timeupdate', onTime);
     audio.addEventListener('loadedmetadata', onLoaded);
     audio.addEventListener('durationchange', onDuration);
+    audio.addEventListener('loadstart', onLoadStart);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('playing', onPlaying);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
     audio.addEventListener('play', onPlay);
@@ -174,6 +222,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       audio.removeEventListener('timeupdate', onTime);
       audio.removeEventListener('loadedmetadata', onLoaded);
       audio.removeEventListener('durationchange', onDuration);
+      audio.removeEventListener('loadstart', onLoadStart);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('playing', onPlaying);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
       audio.removeEventListener('play', onPlay);
@@ -189,25 +240,45 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (audio.dataset.trackId === currentId) return;
 
     let cancelled = false;
+    setError(null);
+    setBuffering(false);
+    setLoading(true);
+
+    const fail = (message: string) => {
+      if (cancelled) return;
+      setError(message);
+      setLoading(false);
+      setBuffering(false);
+      setPlaying(false);
+    };
+
     const attach = async () => {
-      // ссылки подписанные и короткоживущие — берём свежую перед загрузкой
-      await ensureMedia([currentId]);
-      if (cancelled) return;
-      const url = getMedia(currentId)?.stream;
-      if (!url) {
-        setPlaying(false);
-        return;
+      try {
+        // ссылки подписанные и короткоживущие — берём свежую перед загрузкой
+        await ensureMedia([currentId]);
+        if (cancelled) return;
+        const url = getMedia(currentId)?.stream;
+        if (!url) {
+          fail(
+            current?.available === false
+              ? 'Ни одно устройство сейчас не раздаёт этот файл'
+              : 'Не удалось получить ссылку на трек',
+          );
+          return;
+        }
+        retried.current.delete(currentId);
+        audio.dataset.trackId = currentId;
+        // офлайн-копия важнее сети: играем без запросов и без трафика
+        const cached = await offlinePlayable(current).catch(() => null);
+        if (cancelled) return;
+        audio.src = cached ?? url;
+        audio.load();
+        setPosition(0);
+        setDuration(current?.duration ?? 0);
+        if (playingRef.current) audio.play().catch(() => setPlaying(false));
+      } catch {
+        fail('Не удалось получить ссылку на трек');
       }
-      retried.current.delete(currentId);
-      audio.dataset.trackId = currentId;
-      // офлайн-копия важнее сети: играем без запросов и без трафика
-      const cached = await offlinePlayable(current).catch(() => null);
-      if (cancelled) return;
-      audio.src = cached ?? url;
-      audio.load();
-      setPosition(0);
-      setDuration(current?.duration ?? 0);
-      if (playingRef.current) audio.play().catch(() => setPlaying(false));
     };
 
     void attach();
@@ -224,6 +295,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, reloadTick]);
+
+  /* ---- очередь опустела: плеер без трека, состояния сброшены ---- */
+  useEffect(() => {
+    if (currentId) return;
+    setLoading(false);
+    setBuffering(false);
+    setError(null);
   }, [currentId]);
 
   /* ---- прогрев следующего трека (первые 256 КБ в HTTP-кэш) ---- */
@@ -392,13 +471,32 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPlaying(true);
   }, []);
 
+  /**
+   * Повторить загрузку текущего трека: заново подписать ссылку и перезапустить
+   * источник с той же позиции. Счётчик прослушиваний не увеличивается.
+   */
+  const retry = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || !currentId) return;
+    retried.current.delete(currentId);
+    invalidateMedia(currentId);
+    pendingSeek.current = audio.currentTime > 0 ? audio.currentTime : 0;
+    delete audio.dataset.trackId;
+    setReloadTick((tick) => tick + 1);
+  }, [currentId]);
+
   const toggle = useCallback(() => {
     if (!currentId) {
       if (tracks.length) playQueue(tracks, 0);
       return;
     }
+    // после ошибки кнопка воспроизведения повторяет загрузку
+    if (error) {
+      retry();
+      return;
+    }
     setPlaying((p) => !p);
-  }, [currentId, tracks, playQueue]);
+  }, [currentId, tracks, playQueue, error, retry]);
 
   const next = useCallback(
     (auto = false) => {
@@ -735,14 +833,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [effects, playing]);
 
+  const status = derivePlayerStatus({ hasTrack: Boolean(current), loading, buffering, playing, error });
+
   const value = useMemo<PlayerValue>(
     () => ({
       queue, index, current, playing, position, duration, volume, muted, shuffle, repeat, queueOpen,
+      status, error, retry,
       play, playAt, playQueue, toggle, next: () => next(false), prev, seek, seekFraction, setVolume, toggleMute,
       toggleShuffle, cycleRepeat, setQueueOpen, removeFromQueue, replaceTrack,
       effects, effectsOpen, setEffectsOpen, setEffects, resetEffects,
     }),
     [queue, index, current, playing, position, duration, volume, muted, shuffle, repeat, queueOpen,
+      status, error, retry,
       play, playAt, playQueue, toggle, next, prev, seek, seekFraction, setVolume, toggleMute, toggleShuffle,
       cycleRepeat, removeFromQueue, replaceTrack, effects, effectsOpen, setEffects, resetEffects]
   );
