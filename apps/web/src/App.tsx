@@ -15,6 +15,7 @@ import { DashboardPage } from './creator/DashboardPage';
 import { SharesPage } from './creator/SharesPage';
 import { StatsPage } from './creator/StatsPage';
 import { StudioPage } from './creator/StudioPage';
+import { SettingsPage } from './supporting/SettingsPage';
 import { ArtistPage } from './listener/ArtistPage';
 import { DiscoverPage } from './listener/DiscoverPage';
 import { LibraryPage } from './listener/LibraryPage';
@@ -115,9 +116,20 @@ function Shell() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[] | null>(null);
   const [drawerHint, setDrawerHint] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const searchRef = useRef<HTMLInputElement>(null);
   /** какую ссылку уже открыли: защита от повторного seek при перерендере */
   const openedLink = useRef<string | null>(null);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
 
   useEffect(() => {
     if (player.current) setDrawerHint(false);
@@ -213,6 +225,7 @@ function Shell() {
     if (route === '/shares') {
       return <SharesPage tracksById={new Map(tracks.map((track) => [track.id, track]))} playlists={playlists} />;
     }
+    if (route === '/settings') return <SettingsPage />;
     if (route === '/external') return <ExternalPage />;
     if (route === '/share') return <ShareTargetPage />;
     return <DiscoverPage onUpload={openUpload} />;
@@ -304,6 +317,17 @@ function Shell() {
             <button type="button" className="btn btn--small" onClick={() => void reload()}>
               {offline ? 'Проверить связь' : 'Повторить'}
             </button>
+          </div>
+        )}
+
+        {!error && !online && (
+          <div className="banner banner--offline" role="status">
+            <span>
+              Браузер офлайн — воспроизведение работает из сохранённых копий и локального хранилища.
+            </span>
+            <a className="btn btn--small" href="#/settings">
+              Офлайн-память
+            </a>
           </div>
         )}
 

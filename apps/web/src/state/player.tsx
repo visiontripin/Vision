@@ -62,6 +62,9 @@ type PlayerValue = {
   cycleRepeat: () => void;
   setQueueOpen: (open: boolean) => void;
   removeFromQueue: (id: string) => void;
+  moveInQueue: (from: number, to: number) => void;
+  clearQueue: () => void;
+  clearUpcoming: () => void;
   replaceTrack: (track: Track) => void;
   effects: SoundEffectsState;
   effectsOpen: boolean;
@@ -612,6 +615,36 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [index]
   );
 
+  const moveInQueue = useCallback(
+    (from: number, to: number) => {
+      setQueue((prev) => {
+        if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) return prev;
+        const nextQueue = [...prev];
+        const [moved] = nextQueue.splice(from, 1);
+        nextQueue.splice(to, 0, moved);
+        setIndex((curr) => {
+          if (curr === from) return to;
+          if (from < curr && to >= curr) return curr - 1;
+          if (from > curr && to <= curr) return curr + 1;
+          return curr;
+        });
+        return nextQueue;
+      });
+    },
+    []
+  );
+
+  const clearQueue = useCallback(() => {
+    setPlaying(false);
+    setQueue([]);
+    setIndex(0);
+    setQueueOpen(false);
+  }, []);
+
+  const clearUpcoming = useCallback(() => {
+    setQueue((prev) => (prev.length ? prev.slice(0, index + 1) : prev));
+  }, [index]);
+
   const replaceTrack = useCallback((track: Track) => {
     setQueue((prev) => prev.map((t) => (t.id === track.id ? track : t)));
   }, []);
@@ -840,13 +873,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       queue, index, current, playing, position, duration, volume, muted, shuffle, repeat, queueOpen,
       status, error, retry,
       play, playAt, playQueue, toggle, next: () => next(false), prev, seek, seekFraction, setVolume, toggleMute,
-      toggleShuffle, cycleRepeat, setQueueOpen, removeFromQueue, replaceTrack,
+      toggleShuffle, cycleRepeat, setQueueOpen, removeFromQueue, moveInQueue, clearQueue, clearUpcoming, replaceTrack,
       effects, effectsOpen, setEffectsOpen, setEffects, resetEffects,
     }),
     [queue, index, current, playing, position, duration, volume, muted, shuffle, repeat, queueOpen,
       status, error, retry,
       play, playAt, playQueue, toggle, next, prev, seek, seekFraction, setVolume, toggleMute, toggleShuffle,
-      cycleRepeat, removeFromQueue, replaceTrack, effects, effectsOpen, setEffects, resetEffects]
+      cycleRepeat, removeFromQueue, moveInQueue, clearQueue, clearUpcoming, replaceTrack,
+      effects, effectsOpen, setEffects, resetEffects]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

@@ -5,6 +5,7 @@ import { api, IS_LOCAL_MODE } from '../api';
 import { filesFromDataTransfer } from '../bulk/drop';
 import { extractAudioFromZip, isZipFile } from '../bulk/zip';
 import { summarizeUploads, type UploadStatus } from '../creator/metrics';
+import { isTopDialog, trapDialogTab } from '../keyboard';
 import { invalidateMedia } from '../media';
 import { useLibrary } from '../state/library';
 import { Icon, useToast, Waveform } from '../ui';
@@ -59,6 +60,7 @@ export function UploadModal({
   const coverRef = useRef<HTMLInputElement>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const dragDepth = useRef(0);
 
   const stopPreview = useCallback(() => {
@@ -96,7 +98,8 @@ export function UploadModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose();
+      if (event.key === 'Escape' && !busy && isTopDialog(dialogRef.current)) onClose();
+      trapDialogTab(event, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
@@ -283,7 +286,7 @@ export function UploadModal({
   const counts = summarizeUploads(items);
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label="Студия загрузки">
+    <div ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label="Студия загрузки">
       <div className="modal__backdrop" onClick={() => !busy && onClose()} />
       <div className="modal__card modal__card--wide studio-modal">
         <header className="modal__head">

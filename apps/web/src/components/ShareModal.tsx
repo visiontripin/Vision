@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Share, ShareComment, ShareWithToken } from '@vision/shared';
 import { embedCode, oembedUrl } from '@vision/shared';
 import { canNativeShare } from '../deep-link';
 import { api, IS_LOCAL_MODE } from '../api';
+import { isTopDialog, trapDialogTab } from '../keyboard';
 import { Cover, Icon, useToast } from '../ui';
 import type { Track } from '@vision/shared';
 
@@ -77,6 +78,7 @@ export function ShareModal({
   const [openComments, setOpenComments] = useState<string | null>(null);
   const [feed, setFeed] = useState<ShareComment[] | null>(null);
   const [draft, setDraft] = useState({ at: '', author: '', body: '' });
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   const targetKind = target.kind;
   const targetId = target.kind === 'track' ? target.track.id : target.id;
@@ -96,7 +98,8 @@ export function ShareModal({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose();
+      if (event.key === 'Escape' && !busy && isTopDialog(dialogRef.current)) onClose();
+      trapDialogTab(event, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -228,7 +231,7 @@ export function ShareModal({
   const cover = target.kind === 'track' ? target.track : target.cover ?? null;
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={`Ссылка на ${title}`}>
+    <div ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={`Ссылка на ${title}`}>
       <div className="modal__backdrop" onClick={() => !busy && onClose()} />
       <div className="modal__card">
         <header className="modal__head">

@@ -3,12 +3,17 @@ import { apiBase, saveApiBase } from './api';
 import { useAuth } from './state/auth';
 import { Icon } from './ui';
 
+/**
+ * Экран входа (этап F, ТЗ §6.15): честная авторизация одно-владельческого
+ * контура Vision Audio. Регистрация и восстановление пароля не имитируются —
+ * прямо объясняется, что они относятся к платформе v2.
+ */
 export function Login() {
   const { login, busy } = useAuth();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [server, setServer] = useState(apiBase());
-  const [showServer, setShowServer] = useState(false);
+  const [showServer, setShowServer] = useState(Boolean(apiBase()));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -24,84 +29,117 @@ export function Login() {
   return (
     <div className="login">
       <div className="login__glow" aria-hidden="true" />
-      <main className="login__card">
-        <div className="login__brand">
-          <span className="brand__mark brand__mark--lg">
-            <Icon name="logo" size={30} />
-          </span>
-          <span>
-            <strong>Vision</strong>
-            <em>audio</em>
-          </span>
-        </div>
+      <div className="login__shell">
+        <aside className="login__editorial" aria-label="О продукте">
+          <div className="login__brand">
+            <span className="brand__mark brand__mark--lg">
+              <Icon name="logo" size={30} />
+            </span>
+            <span>
+              <strong>Vision</strong>
+              <em>audio</em>
+            </span>
+          </div>
 
-        <h1>
-          Ваша музыка.
-          <br />
-          Только ваша.
-        </h1>
-        <p className="login__lead">
-          Личная библиотека, волновой плеер и плейлисты. Без рекламы, рекомендаций и чужих глаз.
-        </p>
+          <p className="creator-eyebrow">VISION · Feel the Frequency</p>
+          <h1>
+            Ваша музыка.
+            <br />
+            Только ваша.
+          </h1>
+          <p className="login__lead">
+            Личная медиатека, «Моя волна», студия загрузки с пиками волны, плейлисты и приватные
+            ссылки. Без рекламы и чужих рекомендаций.
+          </p>
 
-        <form className="login__form" onSubmit={submit}>
-          <label className="field">
-            <span>Пароль</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoFocus
-              autoComplete="current-password"
-              placeholder="••••••"
-              aria-invalid={Boolean(error)}
-              aria-describedby={error ? 'login-error' : undefined}
-            />
-          </label>
+          <ul className="login__features">
+            <li>
+              <Icon name="wave" size={16} /> Персональная очередь «Моя волна» по настроению и жанрам
+            </li>
+            <li>
+              <Icon name="upload" size={16} /> Студия релиза: drag &amp; drop, обложки и пики волны
+            </li>
+            <li>
+              <Icon name="share" size={16} /> Одноразовые приватные ссылки с лимитом и отзывом
+            </li>
+            <li>
+              <Icon name="download" size={16} /> Офлайн-копии в браузере и DSP-эквалайзер
+            </li>
+          </ul>
+        </aside>
 
-          {error && <div className="login__error" id="login-error" role="alert">{error}</div>}
+        <main className="login__card">
+          <div className="login__cardHead">
+            <p className="creator-eyebrow">Авторизация</p>
+            <h2>Войти в библиотеку</h2>
+            <p className="muted">Введите пароль вашего сервера Vision Audio.</p>
+          </div>
 
-          <button type="submit" className="btn btn--primary btn--block btn--lg" disabled={busy || !password} aria-busy={busy}>
-            {busy ? 'Проверяем…' : 'Войти в библиотеку'}
+          <form className="login__form" onSubmit={submit}>
+            <label className="field">
+              <span>Пароль</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoFocus
+                autoComplete="current-password"
+                placeholder="••••••"
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'login-error' : undefined}
+              />
+            </label>
+
+            {error && (
+              <div className="login__error" id="login-error" role="alert">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn--primary btn--block btn--lg"
+              disabled={busy || !password}
+              aria-busy={busy}
+            >
+              {busy ? 'Проверяем…' : 'Войти в библиотеку'}
+            </button>
+          </form>
+
+          <button
+            type="button"
+            className="login__toggle"
+            aria-expanded={showServer}
+            onClick={() => setShowServer((value) => !value)}
+          >
+            {showServer ? 'Скрыть адрес сервера' : 'Подключиться к другому адресу API'}
           </button>
-        </form>
 
-        <button type="button" className="login__toggle" onClick={() => setShowServer((value) => !value)}>
-          {showServer ? 'Скрыть настройки сервера' : 'Подключиться к своему серверу'}
-        </button>
+          {showServer && (
+            <label className="field">
+              <span>Адрес API</span>
+              <input
+                value={server}
+                onChange={(event) => setServer(event.target.value)}
+                placeholder="например, https://music.example.com"
+                inputMode="url"
+              />
+              <small>Оставьте пустым, если клиент открыт с того же домена, что и сервер.</small>
+            </label>
+          )}
 
-        {showServer && (
-          <label className="field">
-            <span>Адрес API</span>
-            <input
-              value={server}
-              onChange={(event) => setServer(event.target.value)}
-              placeholder="например, http://192.168.1.10:4000"
-              inputMode="url"
-            />
-            <small>Оставьте пустым, если клиент открыт с того же сервера.</small>
-          </label>
-        )}
+          <div className="login__boundary" role="note">
+            <strong>Регистрация и сброс пароля</strong>
+            <p>
+              Этот веб-клиент работает с одно-владельческим сервером по общему паролю
+              (<code>VISION_PASSWORD</code>, для локального демо — <code>vision</code>). Самостоятельная
+              регистрация по почте и коду приглашения доступна в контуре платформы v2.
+            </p>
+          </div>
+        </main>
+      </div>
 
-        <ul className="login__features">
-          <li>
-            <Icon name="upload" size={15} /> Drag&drop загрузка с волной
-          </li>
-          <li>
-            <Icon name="disc" size={15} /> Плейлисты и лайки
-          </li>
-          <li>
-            <Icon name="queue" size={15} /> Очередь, shuffle, повтор
-          </li>
-        </ul>
-
-        <p className="login__hint">
-          Демо-пароль по умолчанию: <code>vision</code>. Задайте свой через переменную окружения
-          <code> VISION_PASSWORD</code>.
-        </p>
-      </main>
-
-      <footer className="login__foot">Vision Audio · v0.1 · web · android · ios · windows · linux</footer>
+      <footer className="login__foot">Vision Audio · web · android · ios · windows · linux</footer>
     </div>
   );
 }

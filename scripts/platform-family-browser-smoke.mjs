@@ -68,7 +68,7 @@ if (pagesTest) {
   await writeFile(path.join(web, 'family-backend.json'), JSON.stringify({ apiOrigin: backend }));
   await buildPagesFamily({ root: tempRoot });
   pagesDirectory = path.join(web, 'dist-pages');
-  siteUrl = 'https://visiontripin.github.io/Vision/';
+  siteUrl = 'https://visiontripin.github.io/Vision/family/';
 }
 const browser = await chromium.launch({ executablePath: binary, headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', ...(pagesTest ? ['--no-proxy-server', '--host-resolver-rules=MAP family.example.test 127.0.0.1', '--disable-features=LocalNetworkAccessChecks'] : [])] });
 const contexts = [];
@@ -89,7 +89,12 @@ try {
     if (pagesTest) {
       await context.route('https://visiontripin.github.io/**', async route => {
         const pathname = new URL(route.request().url()).pathname;
-        const files = { '/Vision/': ['index.html', 'text/html'], '/Vision/family-assets/app.mjs': ['family-assets/app.mjs', 'text/javascript'], '/Vision/family-assets/style.css': ['family-assets/style.css', 'text/css'] };
+        const files = {
+          '/Vision/family/': ['family/index.html', 'text/html'],
+          '/Vision/family/family-assets/app.mjs': ['family/family-assets/app.mjs', 'text/javascript'],
+          '/Vision/family/family-assets/style.css': ['family/family-assets/style.css', 'text/css'],
+          '/Vision/family/family-assets/hero.jpg': ['family/family-assets/hero.jpg', 'image/jpeg'],
+        };
         const file = files[pathname];
         if (!file) return route.fulfill({ status: 404, body: 'Not found' });
         return route.fulfill({ status: 200, contentType: file[1], body: await readFile(path.join(pagesDirectory, file[0])) });

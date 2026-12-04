@@ -31,7 +31,8 @@ Vision Audio v2 в разработке. Идёт семейная альфа с
 
 - 🎧 **Локально, без сборки:** [`index.html`](index.html) — работающее демо плеера в одном файле (генерирует аудио в браузере, ничего не отправляет на сервер).
 - 🎤 **Презентация проекта:** [`main.html`](main.html).
-- 🌐 **Онлайн:** [GitHub Pages](https://visiontripin.github.io/Vision/) — клиент слушателя семейной альфы. Он работает, только пока запущен сервер владельца.
+- 🌐 **Онлайн (VISION Hybrid, без сервера):** [visiontripin.github.io/Vision/](https://visiontripin.github.io/Vision/) — обновлённый web-плеер, работает локально в браузере через IndexedDB.
+- 🔐 **Семейный клиент v2:** [visiontripin.github.io/Vision/family/](https://visiontripin.github.io/Vision/family/) — клиент слушателя семейной альфы (работает, пока запущен сервер владельца).
 
 ## Документация
 

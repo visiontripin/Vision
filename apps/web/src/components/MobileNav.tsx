@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IS_LOCAL_MODE } from '../api';
-import { isTopDialog } from '../keyboard';
+import { isTopDialog, trapDialogTab } from '../keyboard';
 import { isRouteActive, MOBILE_PRIMARY, NAV_GROUPS } from '../nav';
 import { useAuth } from '../state/auth';
 import { Icon } from '../ui';
@@ -33,11 +33,12 @@ export function MobileNav({ route }: { route: string }) {
   const secondary = secondaryGroups.flatMap((group) => group.items);
   const moreActive = secondary.some((item) => isRouteActive(item.href, route));
 
-  /* Escape закрывает лист, но только если поверх него нет другого окна. */
+  /* Escape закрывает лист, но только если поверх него нет другого окна; Tab удерживается внутри. */
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && isTopDialog(sheetRef.current)) setOpen(false);
+      trapDialogTab(event, sheetRef.current);
     };
     document.addEventListener('keydown', onKey);
     // пока лист открыт, страница под ним не ездит

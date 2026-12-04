@@ -470,7 +470,33 @@ export function CrashesPage() {
     };
   };
 
-  useEffect(load, []);
+  useEffect(() => {
+    if (IS_LOCAL_MODE) return;
+    return load();
+  }, []);
+
+  if (IS_LOCAL_MODE) {
+    return (
+      <section className="page">
+        <header className="page__head">
+          <div>
+            <h1>Падения</h1>
+            <p>Журнал клиентских сбоев на сервере</p>
+          </div>
+        </header>
+        <div className="empty">
+          <div className="empty__icon">
+            <Icon name="alert" size={34} />
+          </div>
+          <h3>Раздел работает с сервером</h3>
+          <p>
+            Отчёты о падениях собираются на вашем экземпляре Vision Server. В статической сборке
+            в браузере ошибок других устройств нет.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   const prune = async () => {
     setBusy(true);
@@ -485,8 +511,40 @@ export function CrashesPage() {
     }
   };
 
-  if (error) return <p className="muted">Отчёты о падениях недоступны: {error}</p>;
-  if (!items || !summary) return <p className="muted">Читаю отчёты о падениях…</p>;
+  if (error) {
+    return (
+      <section className="page">
+        <header className="page__head">
+          <div>
+            <h1>Падения</h1>
+            <p>Сводка клиентских ошибок по приложениям и версиям</p>
+          </div>
+        </header>
+        <div className="empty">
+          <div className="empty__icon">
+            <Icon name="alert" size={34} />
+          </div>
+          <h3>Отчёты о падениях недоступны</h3>
+          <p>{error}</p>
+          <button type="button" className="btn btn--small" onClick={load}>
+            Повторить
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!items || !summary) {
+    return (
+      <section className="page">
+        <div className="skeleton-list">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="skeleton-row" />
+          ))}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="stack">

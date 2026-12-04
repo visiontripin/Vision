@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BlobSeed, BlobState, Track } from '@vision/shared';
 import { formatBytes } from '@vision/shared';
 import { api, IS_LOCAL_MODE } from '../api';
+import { isTopDialog, trapDialogTab } from '../keyboard';
 import { Cover, Icon, useToast } from '../ui';
 
 /**
@@ -40,6 +41,7 @@ export function SourcesModal({ track, onClose, onChanged }: {
   const [state, setState] = useState<BlobState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'replicate' | 'remove' | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const hash = track.checksum ?? null;
 
   const load = useCallback(async () => {
@@ -63,7 +65,8 @@ export function SourcesModal({ track, onClose, onChanged }: {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose();
+      if (event.key === 'Escape' && !busy && isTopDialog(dialogRef.current)) onClose();
+      trapDialogTab(event, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -113,7 +116,7 @@ export function SourcesModal({ track, onClose, onChanged }: {
   const canRemove = Boolean(state?.seeded);
 
   return (
-    <div className="modal" role="dialog" aria-modal="true" aria-label={`Источники файла ${track.title}`}>
+    <div ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label={`Источники файла ${track.title}`}>
       <div className="modal__backdrop" onClick={() => !busy && onClose()} />
       <div className="modal__card">
         <header className="modal__head">

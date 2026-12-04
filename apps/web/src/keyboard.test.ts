@@ -68,7 +68,7 @@ test('Escape закрывает только верхнее окно', () => {
   const second = dialog();
   window.document.body.append(second);
   assert.equal(isTopDialog(first), false, 'нижнее окно не должно закрываться');
-  assert.equal(isTopDialog(second), false, 'верхнее окно закрывает себя само');
+  assert.equal(isTopDialog(second), true, 'верхнее окно в стеке закрывает себя по Escape');
 
   second.remove();
   assert.equal(isTopDialog(first), true, 'после закрытия верхнего отвечает нижнее');
