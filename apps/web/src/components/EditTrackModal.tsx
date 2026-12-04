@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Track } from '@vision/shared';
-import { api } from '../api';
+import { api, IS_LOCAL_MODE } from '../api';
+import { isTopDialog } from '../keyboard';
 import { invalidateMedia } from '../media';
 import { useLibrary } from '../state/library';
 import { usePlayer } from '../state/player';
@@ -22,10 +23,12 @@ export function EditTrackModal({
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
   const [genre, setGenre] = useState('');
+  const [description, setDescription] = useState('');
   const [coverFile, setCoverFile] = useState<File | null | undefined>(undefined);
   const [coverPreview, setCoverPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const coverRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!track) return;
@@ -33,6 +36,7 @@ export function EditTrackModal({
     setArtist(track.artist);
     setAlbum(track.album ?? '');
     setGenre(track.genre ?? '');
+    setDescription(track.description ?? '');
     setCoverFile(undefined);
     setCoverPreview(null);
   }, [track]);
@@ -40,7 +44,7 @@ export function EditTrackModal({
   useEffect(() => {
     if (!track) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
+      if (e.key === 'Escape' && !saving && isTopDialog(dialogRef.current)) onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -56,14 +60,19 @@ export function EditTrackModal({
     }
     setSaving(true);
     try {
-      const updated = await api.updateTrack(track.id, {
+      let updated = await api.updateTrack(track.id, {
         title: title.trim(),
         artist: artist.trim() || 'Unknown',
         album: album.trim() || null,
         genre: genre.trim() || null,
-        ...(coverFile !== undefined ? { coverBlob: coverFile } : {}),
+        description: description.trim() || null,
+        ...(coverFile === null ? { coverBlob: null } : {}),
       } as Parameters<typeof api.updateTrack>[1]);
 
+      if (coverFile) {
+        await api.uploadCover(track.id, coverFile);
+        updated = { ...updated, cover: true };
+      }
       if (coverFile !== undefined) {
         invalidateMedia(track.id);
       }
@@ -79,14 +88,9 @@ export function EditTrackModal({
   };
 
   return createPortal(
-    <div
-      className="modal__backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
-    >
-      <form className="modal" onSubmit={(e) => void save(e)} role="dialog" aria-modal="true" aria-label="Редактировать трек">
+    <div ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-label="Редактировать трек">
+      <div className="modal__backdrop" onClick={() => !saving && onClose()} />
+      <form className="modal__card" onSubmit={(e) => void save(e)}>
         <header className="modal__head">
           <h2>Редактировать трек</h2>
           <button type="button" className="iconbtn" aria-label="Закрыть" onClick={onClose} disabled={saving}>
@@ -94,25 +98,35 @@ export function EditTrackModal({
           </button>
         </header>
 
-        <div className="modal__body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="modal__body creator-modal-body">
           <label className="field">
             <span>Название</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required />
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} required />
           </label>
           <label className="field">
             <span>Исполнитель</span>
-            <input value={artist} onChange={(e) => setArtist(e.target.value)} />
+            <input value={artist} onChange={(e) => setArtist(e.target.value)} maxLength={120} />
           </label>
           <label className="field">
             <span>Альбом</span>
-            <input value={album} onChange={(e) => setAlbum(e.target.value)} placeholder="необязательно" />
+            <input value={album} onChange={(e) => setAlbum(e.target.value)} maxLength={160} placeholder="необязательно" />
           </label>
           <label className="field">
             <span>Жанр</span>
-            <input value={genre} onChange={(e) => setGenre(e.target.value)} placeholder="например, Neurofunk" />
+            <input value={genre} onChange={(e) => setGenre(e.target.value)} maxLength={80} placeholder="например, Ambient" />
+          </label>
+          <label className="field">
+            <span>Описание</span>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={3}
+              maxLength={2000}
+              placeholder="История записи, инструменты, заметки к релизу"
+            />
           </label>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+          <div className="creator-cover-picker">
             <input
               ref={coverRef}
               type="file"
@@ -128,16 +142,16 @@ export function EditTrackModal({
             />
             {coverPreview && (
               <img
+                className="creator-cover-picker__img"
                 src={coverPreview}
                 alt="Новая обложка"
-                style={{ width: 48, height: 48, borderRadius: 8, objectFit: 'cover' }}
               />
             )}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div className="creator-cover-picker__actions">
               <button type="button" className="btn btn--ghost" onClick={() => coverRef.current?.click()} disabled={saving}>
                 {track.cover || coverFile ? 'Заменить обложку' : 'Добавить обложку'}
               </button>
-              {(track.cover || coverFile) && (
+              {IS_LOCAL_MODE && (track.cover || coverFile) && (
                 <button
                   type="button"
                   className="btn btn--ghost"
@@ -149,6 +163,20 @@ export function EditTrackModal({
                   }}
                 >
                   Убрать обложку
+                </button>
+              )}
+              {!IS_LOCAL_MODE && coverFile && (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    if (coverPreview) URL.revokeObjectURL(coverPreview);
+                    setCoverFile(undefined);
+                    setCoverPreview(null);
+                  }}
+                >
+                  Отменить выбор
                 </button>
               )}
             </div>

@@ -94,8 +94,10 @@ test('слой оболочки подключён после слоя комп�
 test('слой разделов слушателя подключён после оболочки', () => {
   const shellIndex = main.indexOf("'./styles/shell.css'");
   const listenerIndex = main.indexOf("'./styles/listener.css'");
+  const creatorIndex = main.indexOf("'./styles/creator.css'");
   assert.ok(shellIndex !== -1, 'shell.css должен быть импортирован');
   assert.ok(listenerIndex > shellIndex, 'listener.css должен импортироваться после shell.css');
+  assert.ok(creatorIndex > listenerIndex, 'creator.css должен импортироваться после listener.css');
 });
 
 test('оболочка: ширины и точки перелома из ТЗ', () => {
@@ -162,5 +164,5 @@ test('длительности движения компонентов беру�
 test('styles.css и pages.tsx не растут (ADR-0025)', () => {
   const lines = (source) => (source.match(/\n/g) ?? []).length;
   assert.ok(lines(css) <= 4068, `styles.css вырос до ${lines(css)} строк`);
-  assert.ok(lines(pages) <= 1165, `pages.tsx вырос до ${lines(pages)} строк`);
+  assert.ok(lines(pages) <= 585, `pages.tsx вырос до ${lines(pages)} строк`);
 });

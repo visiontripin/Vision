@@ -37,6 +37,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'Сервис',
     items: [
+      { href: '#/studio', label: 'Студия', icon: 'upload' },
       { href: '#/dashboard', label: 'Дашборд', icon: 'chart' },
       { href: '#/stats', label: 'Статистика', icon: 'stats' },
       { href: '#/shares', label: 'Ссылки', icon: 'share' },
