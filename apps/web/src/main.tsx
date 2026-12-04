@@ -11,6 +11,7 @@ import './styles.css';
 import './styles/components.css';
 import './styles/shell.css';
 import './styles/listener.css';
+import './styles/creator.css';
 
 /*
  * Отчёты о падениях (Фаза 3, H5).

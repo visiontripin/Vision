@@ -9,11 +9,12 @@ import { Login } from './Login';
 import {
   ExternalPage,
   CrashesPage,
-  DashboardPage,
   PersonalPage,
-  SharesPage,
-  StatsPage,
 } from './pages';
+import { DashboardPage } from './creator/DashboardPage';
+import { SharesPage } from './creator/SharesPage';
+import { StatsPage } from './creator/StatsPage';
+import { StudioPage } from './creator/StudioPage';
 import { ArtistPage } from './listener/ArtistPage';
 import { DiscoverPage } from './listener/DiscoverPage';
 import { LibraryPage } from './listener/LibraryPage';
@@ -194,7 +195,7 @@ function Shell() {
   const content = (() => {
     if (playlistMatch) return <PlaylistPage key={playlistMatch[1]} id={playlistMatch[1]} />;
     if (smartMatch) return <SmartPlaylistPage key={smartMatch[1]} id={smartMatch[1]} />;
-    if (artistMatch) return <ArtistPage key={artistMatch[1]} name={decodeRouteName(artistMatch[1])} />;
+    if (artistMatch) return <ArtistPage key={artistMatch[1]} name={decodeRouteName(artistMatch[1])} onUpload={openUpload} />;
     // ссылка на трек: играет трек, а под ним — библиотека, где его можно найти глазами
     if (trackLinkMatch) return <LibraryPage onUpload={openUpload} />;
     if (route === '/library') {
@@ -205,9 +206,10 @@ function Shell() {
     if (route === '/for-you') return <PersonalPage />;
     if (route === '/liked') return <LikedPage />;
     if (route === '/playlists') return <PlaylistsPage />;
-    if (route === '/dashboard') return <DashboardPage />;
+    if (route === '/studio') return <StudioPage onUpload={openUpload} />;
+    if (route === '/dashboard') return <DashboardPage onUpload={openUpload} />;
     if (route === '/crashes') return <CrashesPage />;
-    if (route === '/stats') return <StatsPage />;
+    if (route === '/stats') return <StatsPage onUpload={openUpload} />;
     if (route === '/shares') {
       return <SharesPage tracksById={new Map(tracks.map((track) => [track.id, track]))} playlists={playlists} />;
     }

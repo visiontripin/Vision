@@ -717,6 +717,15 @@ export function createClient(options: ClientOptions = {}) {
       return { ...target, url: target.url.startsWith('/') ? `${baseUrl}${target.url}` : target.url };
     },
 
+    /** Загрузить обложку трека (jpeg/png/webp/gif, до 8 МБ). */
+    uploadCover(trackId: string, cover: Blob): Promise<void> {
+      return request<void>(`/api/tracks/${trackId}/cover`, {
+        method: 'PUT',
+        headers: cover.type ? { 'Content-Type': cover.type } : undefined,
+        body: cover,
+      });
+    },
+
     /**
      * Загрузка с прогрессом. Использует XHR (работает и в браузере, и в React Native).
      */

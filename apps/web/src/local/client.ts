@@ -394,6 +394,10 @@ export class LocalClient {
     /* noop */
   }
 
+  async uploadCover(id: string, coverBlob: Blob): Promise<void> {
+    await this.updateTrack(id, { coverBlob });
+  }
+
   async uploadTrack(blob: Blob, meta: UploadMeta & { coverBlob?: Blob | null }, onProgress?: (percent: number) => void) {
     await this.init();
 
