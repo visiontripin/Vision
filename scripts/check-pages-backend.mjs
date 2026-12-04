@@ -41,12 +41,19 @@ export async function checkPagesBackend(config, { fetchImpl = fetch, signal = Ab
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const allowOffline = process.argv.includes('--allow-offline');
   try {
     const config = JSON.parse(await readFile(path.join(ROOT, 'apps/web/family-backend.json'), 'utf8'));
+    validateFamilyBackend(config);
     const checked = await checkPagesBackend(config);
     console.log(checked ? 'Family backend HTTPS preflight passed; security and device acceptance remain separate.' : 'Family backend is disabled; existing local-first Pages build remains selected.');
   } catch (error) {
-    console.error(error?.message || 'Family backend check failed.');
-    process.exitCode = 1;
+    const message = error?.message || 'Family backend check failed.';
+    if (allowOffline && message.startsWith('Family backend HTTPS preflight failed (')) {
+      console.warn(`${message} Root local-first web app will still deploy; /family/ will reconnect once the gateway is online.`);
+    } else {
+      console.error(message);
+      process.exitCode = 1;
+    }
   }
 }

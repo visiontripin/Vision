@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatBytes, formatDuration } from '@vision/shared';
 import { api, IS_LOCAL_MODE } from '../api';
+import { trapDialogTab } from '../keyboard';
+import { artistHref } from '../listener/music';
 import { ensureMedia, getDownloadUrl, getMedia, invalidateMedia } from '../media';
 import {
   cacheTrack, isTrackCached, offlineSupported, removeTrackCopy, useOffline,
 } from '../offline';
+import { isPlayerBusy, playerStatusText } from '../player-status';
 import { announceReplica, withdrawReplica } from '../seeds';
 import { useLibrary } from '../state/library';
 import { usePlayer } from '../state/player';
@@ -13,18 +16,13 @@ import { Cover, Icon, useToast, Waveform, hashHue } from '../ui';
 import { ShareModal } from './ShareModal';
 
 /**
- * Полноэкранный плеер (Фаза 6, UX): нажатие на нижнюю панель разворачивает экран
- * с обложкой-фоном, большой волной, перемоткой пальцем/кликом и транспортом.
+ * Полноэкранный плеер (этап F, ADR-0025): разворачивает обложку-фон, крупную
+ * волну, состояния загрузки / буферизации / ошибки, громкость, быстрый переход
+ * к артисту и следующие треки из очереди.
  *
- * Рендерится **порталом в `body`** и это не стилистическая прихоть: панель плеера
- * имеет `backdrop-filter: blur(...)`, а свойство `backdrop-filter` (как и
- * `filter`/`transform`) делает элемент containing block для `position: fixed`.
- * Плеер, вложенный в панель, «приклеивался» к ней и разворачивался на высоту
- * нижней панели — на телефоне это выглядело как обрезанный снизу экран.
- *
- * Закрывается крестиком, `Esc` и свайпом вниз — как привычные мобильные плееры.
- * Состояние не дублируется: всё берётся из `usePlayer`, поэтому свёрнутая панель
- * и полный экран всегда показывают одно и то же.
+ * Рендерится **порталом в `body`**, потому что у `.player` стоит
+ * `backdrop-filter: blur(...)`, который делает элемент containing block для
+ * `position: fixed` (см. `now-playing.test.ts`).
  */
 export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => void }) {
   const player = usePlayer();
@@ -33,6 +31,7 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
   const [downloading, setDownloading] = useState<number | 'start' | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const touchStart = useRef<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useOffline();
 
@@ -46,6 +45,7 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
     const onKey = (event: KeyboardEvent) => {
       // если поверх открыта ссылка на трек, Escape закрывает только её
       if (event.key === 'Escape' && !shareOpen) onClose();
+      if (!shareOpen) trapDialogTab(event, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
     // пока полный экран открыт, страница под ним не ездит
@@ -65,6 +65,10 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
   const hue = hashHue(current.title + current.id);
   const cached = isTrackCached(current);
   const canOffline = offlineSupported() && !IS_LOCAL_MODE;
+  const busy = isPlayerBusy(player.status);
+  const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  const statusText = playerStatusText(player.status, player.error, online);
+  const upcoming = player.queue.slice(player.index + 1, player.index + 4);
 
   const toggleLike = async () => {
     try {
@@ -107,15 +111,17 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
     push('Ссылка обновлена');
   };
 
+  const artistLink = artistHref(current.artist);
+
   const content = (
-    <div className="np" role="dialog" aria-modal="true" aria-label={`Плеер: ${current.title}`}>
+    <div ref={dialogRef} className="np" role="dialog" aria-modal="true" aria-label={`Плеер: ${current.title}`}>
       <div
         className="np__backdrop"
         aria-hidden="true"
         style={{
           background: media?.cover
-            ? `linear-gradient(180deg, rgba(var(--bg-rgb), .45), rgba(var(--bg-rgb), .88)), url("${media.cover}")`
-            : `radial-gradient(900px 600px at 50% 0%, hsl(${hue} 60% 22%), var(--bg) 70%)`,
+            ? `linear-gradient(180deg, rgba(var(--bg-rgb), .42), rgba(var(--bg-rgb), .92)), url("${media.cover}")`
+            : `radial-gradient(960px 640px at 50% 0%, hsl(${hue} 60% 22%), var(--bg) 72%)`,
           backgroundSize: media?.cover ? 'cover' : undefined,
           backgroundPosition: media?.cover ? `${(progress * 100).toFixed(2)}% 50%` : undefined,
           transition: 'background-position 0.25s linear',
@@ -138,7 +144,9 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
           <button type="button" className="np__round" aria-label="Свернуть плеер" onClick={onClose}>
             <Icon name="chevronDown" size={20} />
           </button>
-          <span className="np__label">Сейчас играет</span>
+          <span className="np__label">
+            Сейчас играет · {player.index + 1} из {Math.max(1, player.queue.length)}
+          </span>
           <div className="np__topActions">
             <button
               type="button"
@@ -175,28 +183,66 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
             >
               <Icon name="sliders" size={18} />
             </button>
-            <button type="button" className="np__round" aria-label="Поделиться ссылкой" onClick={() => setShareOpen(true)}>
-              <Icon name="share" size={18} />
-            </button>
+            {!IS_LOCAL_MODE && (
+              <button type="button" className="np__round" aria-label="Поделиться ссылкой" onClick={() => setShareOpen(true)}>
+                <Icon name="share" size={18} />
+              </button>
+            )}
           </div>
         </header>
 
-        <div className="np__cover">
-          <Cover track={current} size={Math.min(320, 300)} />
+        <div className={`np__cover${player.playing ? ' is-playing' : ''}`}>
+          <Cover track={current} size={300} />
         </div>
 
         <div className="np__meta">
           <h1 className="np__title">{current.title}</h1>
           <p className="np__artist">
-            {current.artist}
-            {current.album ? ` — ${current.album}` : ''}
+            {artistLink ? (
+              <a
+                className="np__artistLink"
+                href={artistLink}
+                onClick={onClose}
+              >
+                {current.artist}
+              </a>
+            ) : (
+              current.artist
+            )}
+            {current.album ? (
+              <>
+                {' — '}
+                <a className="np__artistLink" href="#/library?tab=albums" onClick={onClose}>
+                  {current.album}
+                </a>
+              </>
+            ) : null}
           </p>
+          {current.description && <p className="np__description">{current.description}</p>}
           <div className="np__badges">
-            {cached && <span className="pill">офлайн</span>}
-            {current.genre && <span className="pill">{current.genre}</span>}
+            {cached && <span className="pill">офлайн-копия</span>}
+            {IS_LOCAL_MODE && <span className="pill">в браузере</span>}
+            {current.genre && (
+              <a className="pill" href={`#/library?genre=${encodeURIComponent(current.genre)}`} onClick={onClose}>
+                {current.genre}
+              </a>
+            )}
             {current.available === false && <span className="pill pill--warn">нет источника</span>}
+            {!online && !IS_LOCAL_MODE && <span className="pill pill--warn">нет сети</span>}
           </div>
         </div>
+
+        {statusText && (
+          <div className={`np__status${player.status === 'error' ? ' is-error' : ''}`} role="status">
+            <span>{statusText}</span>
+            {player.status === 'error' && (
+              <button type="button" className="btn btn--small" onClick={player.retry}>
+                <Icon name="repeat" size={14} />
+                Повторить
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="np__wave">
           <div className="np__times">
@@ -227,8 +273,9 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
           </button>
           <button
             type="button"
-            className="np__play"
+            className={`np__play${busy ? ' is-busy' : ''}`}
             aria-label={player.playing ? 'Пауза' : 'Играть'}
+            aria-busy={busy || undefined}
             onClick={player.toggle}
           >
             <Icon name={player.playing ? 'pause' : 'play'} size={30} />
@@ -260,25 +307,76 @@ export function NowPlaying({ open, onClose }: { open: boolean; onClose: () => vo
           >
             <Icon name="heart" size={18} />
           </button>
-          <button
-            type="button"
-            className="np__ghost"
-            aria-label={player.muted ? 'Включить звук' : 'Выключить звук'}
-            onClick={player.toggleMute}
-          >
-            <Icon name={player.muted || player.volume === 0 ? 'mute' : 'volume'} size={18} />
-          </button>
+          <div className="np__volume" role="group" aria-label="Громкость">
+            <button
+              type="button"
+              className="iconbtn"
+              aria-label={player.muted ? 'Включить звук' : 'Выключить звук'}
+              onClick={player.toggleMute}
+            >
+              <Icon name={player.muted || player.volume === 0 ? 'mute' : 'volume'} size={18} />
+            </button>
+            <input
+              className="volume"
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={player.muted ? 0 : player.volume}
+              aria-label="Уровень громкости"
+              onChange={(event) => player.setVolume(Number(event.target.value))}
+            />
+          </div>
           <button type="button" className="np__ghost" onClick={() => player.seek(player.position + 15)}>
             +15 с
           </button>
         </footer>
 
+        {upcoming.length > 0 && (
+          <section className="np__upNext" aria-label="Далее в очереди">
+            <div className="np__upNextHead">
+              <span>Далее в очереди</span>
+              <button
+                type="button"
+                className="np__link"
+                onClick={() => {
+                  onClose();
+                  player.setQueueOpen(true);
+                }}
+              >
+                Вся очередь ({player.queue.length})
+              </button>
+            </div>
+            <div className="np__upNextList">
+              {upcoming.map((track, offset) => (
+                <button
+                  key={`${track.id}-${offset}`}
+                  type="button"
+                  className="np__upNextItem"
+                  onClick={() => player.playQueue(player.queue, player.index + 1 + offset)}
+                >
+                  <Cover track={track} size={34} />
+                  <span className="np__upNextMeta">
+                    <strong>{track.title}</strong>
+                    <small>{track.artist}</small>
+                  </span>
+                  <span className="np__upNextTime">{formatDuration(track.duration)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         <p className="np__hint">
-          Волна = пики трека: тап или перетаскивание перематывает. Esc закрывает, свайп вниз сворачивает.
-          {' '}
-          <button type="button" className="np__link" onClick={() => void refreshLink()}>
-            обновить ссылку
-          </button>
+          Волна — реальные пики трека: клик или перетаскивание перематывает. Esc закрывает, свайп вниз сворачивает.
+          {!IS_LOCAL_MODE && (
+            <>
+              {' '}
+              <button type="button" className="np__link" onClick={() => void refreshLink()}>
+                обновить ссылку
+              </button>
+            </>
+          )}
         </p>
       </div>
 

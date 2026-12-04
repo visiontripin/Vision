@@ -15,23 +15,24 @@ test('Pages family origin must be explicitly pinned to a canonical HTTPS DNS ori
   assert.throws(() => validateFamilyBackend({ apiOrigin: null, extra: true }));
 });
 
-test('disabled build preserves the existing site; enabled build pins the reviewed backend', async () => {
+test('enabled build preserves root VISION web app and mounts family client at /family/ with pinned backend', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'vision-pages-family-'));
   try {
     const web = path.join(root, 'apps/web');
     await mkdir(path.join(web, 'dist-pages'), { recursive: true });
     await mkdir(path.join(root, 'services/api/src/platform'), { recursive: true });
     await cp(source, path.join(root, 'services/api/src/platform/family-web'), { recursive: true });
-    await writeFile(path.join(web, 'dist-pages/index.html'), 'existing site');
+    await writeFile(path.join(web, 'dist-pages/index.html'), 'existing root vision spa');
     await writeFile(path.join(web, 'family-backend.json'), JSON.stringify({ apiOrigin: null }));
     assert.equal(await buildPagesFamily({ root }), false);
-    assert.equal(await readFile(path.join(web, 'dist-pages/index.html'), 'utf8'), 'existing site');
+    assert.equal(await readFile(path.join(web, 'dist-pages/index.html'), 'utf8'), 'existing root vision spa');
     await writeFile(path.join(web, 'family-backend.json'), JSON.stringify({ apiOrigin: 'https://media.example.test' }));
     assert.equal(await buildPagesFamily({ root }), true);
-    const html = await readFile(path.join(web, 'dist-pages/index.html'), 'utf8');
-    const script = await readFile(path.join(web, 'dist-pages/family-assets/app.mjs'), 'utf8');
+    assert.equal(await readFile(path.join(web, 'dist-pages/index.html'), 'utf8'), 'existing root vision spa');
+    const html = await readFile(path.join(web, 'dist-pages/family/index.html'), 'utf8');
+    const script = await readFile(path.join(web, 'dist-pages/family/family-assets/app.mjs'), 'utf8');
     assert.match(html, /\.\/family-assets\/app\.mjs/);
-    assert.ok((await readFile(path.join(web, 'dist-pages/family-assets/hero.jpg'))).length > 0);
+    assert.ok((await readFile(path.join(web, 'dist-pages/family/family-assets/hero.jpg'))).length > 0);
     assert.match(script, /const backendOrigin = "https:\/\/media\.example\.test"/);
     assert.doesNotMatch(script, /searchParams\.get\(['"](?:server|backend|api)/);
     assert.match(script, /redirect: 'error'/);

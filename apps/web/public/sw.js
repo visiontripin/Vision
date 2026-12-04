@@ -115,6 +115,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Семейный клиент платформы v2 (`/family/`, `/Vision/family/`) работает без SW-кэширования
+  if (/\/family(\/|$)/.test(url.pathname) || url.pathname.startsWith('/api/v2/')) return;
+
   // Range-запросы (аудио, seek) и подписанные медиа отдаём браузеру как есть
   if (request.headers.has('range')) return;
   if (/\/api\/tracks\/[a-f0-9]{32}\/(stream|cover|hls)/.test(url.pathname)) return;

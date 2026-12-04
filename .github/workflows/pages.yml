@@ -29,12 +29,12 @@ jobs:
         run: npm test
       - name: Тесты (локальный режим)
         run: npm run test:local
-      - name: Сборка (local-first, без сервера)
+      - name: Сборка (local-first в корне и семейная страница /family/)
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
         run: npm run build:pages
-      - name: Проверка HTTPS-шлюза перед публикацией семейной страницы
-        run: node scripts/check-pages-backend.mjs
+      - name: Проверка конфигурации и доступности семейного HTTPS-шлюза
+        run: node scripts/check-pages-backend.mjs --allow-offline
       - name: SPA-фолбэк и .nojekyll
         run: |
           cp apps/web/dist-pages/index.html apps/web/dist-pages/404.html

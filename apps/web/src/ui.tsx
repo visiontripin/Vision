@@ -146,6 +146,11 @@ const ICONS = {
       <path d="M6 9.5l6 6 6-6" />
     </>
   ),
+  chevronUp: (
+    <>
+      <path d="M6 14.5l6-6 6 6" />
+    </>
+  ),
   share: (
     <>
       <circle cx="18" cy="5.5" r="2.5" />

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Track } from '@vision/shared';
 import { api, IS_LOCAL_MODE } from '../api';
-import { isTopDialog } from '../keyboard';
+import { isTopDialog, trapDialogTab } from '../keyboard';
 import { invalidateMedia } from '../media';
 import { useLibrary } from '../state/library';
 import { usePlayer } from '../state/player';
@@ -45,6 +45,7 @@ export function EditTrackModal({
     if (!track) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving && isTopDialog(dialogRef.current)) onClose();
+      trapDialogTab(e, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);

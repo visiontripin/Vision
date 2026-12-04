@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isTopDialog, trapDialogTab } from '../keyboard';
 import {
   DEFAULT_EFFECTS_STATE,
   DSP_PLUGINS,
@@ -47,11 +48,13 @@ const EFFECT_SLIDERS: SliderDef[] = [
 export function EffectsModal() {
   const { effectsOpen, setEffectsOpen, effects, setEffects, resetEffects } = usePlayer();
   const [tab, setTab] = useState<EffectsTab>('effects');
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!effectsOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setEffectsOpen(false);
+      if (event.key === 'Escape' && isTopDialog(dialogRef.current)) setEffectsOpen(false);
+      trapDialogTab(event, dialogRef.current);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -72,6 +75,7 @@ export function EffectsModal() {
       }}
     >
       <div
+        ref={dialogRef}
         className="effects-modal"
         role="dialog"
         aria-modal="true"

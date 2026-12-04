@@ -1,0 +1,541 @@
+/* ========= поддерживающие разделы, оверлеи и финал качества (этапы F–G) ========= */
+/*
+ * Импортируется после creator.css (см. main.tsx). Здесь собраны стили очереди,
+ * полноэкранного плеера Now Playing, страницы «Настройки», обновлённого экрана
+ * входа, DSP-окна, переходов страниц, областей нажатия 44×44 px и полировки
+ * адаптива 1100 / 720 px без роста styles.css (ADR-0025).
+ */
+
+/* ---------------------------- плавный вход страниц ------------------------- */
+
+.content > .page,
+.content > .stack {
+  animation: vision-page-enter var(--motion-page) var(--ease-out) both;
+}
+
+@keyframes vision-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --------------------------------- очередь --------------------------------- */
+
+.drawer__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.drawer__toolbar .btn.is-active {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+
+.drawer__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: auto 0;
+  padding: 36px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.drawer__empty strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.drawer__empty p {
+  max-width: 30ch;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.drawer__row.is-past {
+  opacity: 0.62;
+}
+
+.drawer__rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+/* --------------------------- полноэкранный плеер --------------------------- */
+
+.np__cover .cover {
+  transition: transform var(--motion-card) var(--ease-out), box-shadow var(--motion-card) var(--ease-out);
+}
+
+.np__cover.is-playing .cover {
+  transform: scale(1.02);
+  box-shadow: 0 34px 80px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.np__artistLink {
+  color: inherit;
+  transition: color var(--motion-button) var(--ease-out);
+}
+
+.np__artistLink:hover {
+  color: var(--accent-2);
+}
+
+.np__description {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.np__status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 13px;
+}
+
+.np__status.is-error {
+  border-color: rgba(var(--error-rgb), 0.45);
+  background: rgba(var(--error-rgb), 0.12);
+}
+
+.np__play.is-busy {
+  opacity: 0.82;
+  cursor: progress;
+}
+
+.np__volume {
+  flex: 1.4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.np__volume .volume {
+  width: 100%;
+  min-width: 68px;
+}
+
+.np__upNext {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--line);
+  background: rgba(var(--panel-rgb, 17, 17, 22), 0.7);
+}
+
+.np__upNextHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--font-label);
+  font-size: var(--text-micro);
+  letter-spacing: var(--tracking-micro);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.np__upNextList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.np__upNextItem {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  transition: background var(--motion-button) var(--ease-out);
+}
+
+.np__upNextItem:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.np__upNextMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.np__upNextMeta strong {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np__upNextMeta small {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.np__upNextTime {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* -------------------------------- настройки -------------------------------- */
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.settings-row:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.settings-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  flex: 1;
+}
+
+.settings-row__text strong {
+  font-size: 13.5px;
+}
+
+.settings-row__text span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.settings-row__control {
+  width: min(200px, 100%);
+}
+
+.settings-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-row__actions .btn.is-active {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+
+.settings-kv {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.settings-kv > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-kv dt {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.settings-kv dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-callout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.settings-serverForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-offlineItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.settings-offlineTitle {
+  color: var(--text);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.settings-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.settings-shortcut dt {
+  flex: none;
+}
+
+.settings-shortcut kbd {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.settings-shortcut dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: right;
+}
+
+/* ------------------------------- авторизация ------------------------------- */
+
+.login__shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(340px, 440px);
+  align-items: center;
+  gap: clamp(24px, 4vw, 52px);
+  width: min(1040px, 100%);
+}
+
+.login__editorial {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.login__editorial h1 {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4.4vw, 52px);
+  font-weight: 800;
+  line-height: 1.03;
+  letter-spacing: var(--tracking-display);
+}
+
+.login__cardHead {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.login__cardHead h2 {
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.login__boundary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.login__boundary strong {
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+/* ------------------ выравнивание DSP-окна по дизайн-токенам ---------------- */
+
+.effects-modal {
+  background: var(--panel);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-hero);
+  box-shadow: var(--shadow);
+}
+
+.effects-modal__head {
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.16), transparent 68%);
+  border-bottom-color: var(--line);
+}
+
+/* --------------------------------- адаптив --------------------------------- */
+
+@media (max-width: 1099px) {
+  .settings-grid,
+  .login__shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .login__shell {
+    max-width: 500px;
+  }
+}
+
+@media (max-width: 719px) {
+  .np__sheet {
+    gap: 14px;
+    padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .np__foot {
+    flex-wrap: wrap;
+  }
+
+  .np__volume {
+    order: 4;
+    flex: 1 1 100%;
+  }
+
+  .settings-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-shortcut {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .settings-shortcut dd {
+    text-align: left;
+  }
+
+  .effects-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Этап G: области нажатия ≥ 44×44 px на сенсорных экранах для всех иконочных кнопок */
+@media (pointer: coarse) {
+  .iconbtn,
+  .np__round {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  .player__mobileSeek {
+    height: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content > .page,
+  .content > .stack,
+  .drawer,
+  .modal__backdrop,
+  .modal__card {
+    animation: none;
+  }
+
+  .np__cover .cover,
+  .np__cover.is-playing .cover,
+  .np__backdrop {
+    transition: none;
+    transform: none;
+  }
+}

@@ -43,6 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '#/shares', label: 'Ссылки', icon: 'share' },
       { href: '#/external', label: 'Из SoundCloud', icon: 'external' },
       { href: '#/crashes', label: 'Падения', icon: 'alert' },
+      { href: '#/settings', label: 'Настройки', icon: 'settings' },
     ],
   },
 ];
